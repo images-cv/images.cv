@@ -26,7 +26,7 @@ Both `/download_images` and `/get_link` work **anonymously** - no API key,
 login, or auth header is required or sent by the production frontend.
 
 There is no dataset "version" concept on this flow (no `latest` alias, no
-version field in the response) - every job builds fresh output from
+version field in the response) - every package is built from
 whatever images currently belong to that category. A near-identical repeat
 request (same slug/size/color/split/augmentations) may return instantly,
 because a finished package with the same options can be reused. This is
@@ -113,6 +113,11 @@ Notes:
   }
 }
 ```
+
+The split percentages are a target, not exact: on a small dataset the
+real counts can differ by a few images (for example 82/17/24 for 123
+images at 70/15/15). `split` in `meta.json` and the notebooks' printed
+counts are the real numbers.
 
 `normalization.mean`/`std` are `[0.449]`/`[0.226]` (single channel) when
 `image_color_mode` is `"gray"`.
