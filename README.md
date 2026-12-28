@@ -41,18 +41,6 @@ shared helpers); it is not executed in CI.
 | 06 Fix Class Imbalance in Computer Vision | Real-only baseline versus weighted loss or sampling on a deliberately imbalanced set. | - | Planned |
 | [07 Convert COCO to YOLO Annotations](notebooks/07_convert_coco_to_yolo.ipynb) | COCO boxes to YOLO labels and `data.yaml` with an explicit class map; keeps empty images and splits, reports every skipped or clipped annotation, checks the result against the sample's own YOLO labels and the Ultralytics loader, exports a ZIP. Default data: the free images.cv Cat sample. | Free CPU. About 5 s on a local CPU including the 5.6 MB download (measured). | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/07_convert_coco_to_yolo.ipynb) |
 
-### Evaluation
-
-| Notebook | What it will do | Status |
-|---|---|---|
-| 08 Analyze Why Your Model Makes Mistakes | Confusion matrix, per-class metrics and an error gallery from a predictions file. | Planned |
-
-### Research
-
-| Notebook | What it will do | Status |
-|---|---|---|
-| 04 Do Synthetic Images Improve Accuracy? | Reproducible TrashNet real-only versus real-plus-synthetic comparison. Published only once the underlying experiment has measured results. | Planned |
-
 ### How the notebooks are built
 
 - Shared download, checksum, safe-extraction and manifest code lives in one
