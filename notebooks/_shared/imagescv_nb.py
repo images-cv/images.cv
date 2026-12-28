@@ -23,10 +23,14 @@ Contents:
   with a bounded number of attempts; a cached ZIP is checked the same way
   before it is reused.
 * Example datasets and API keys: a short allowlist of example packages
-  (fixed files on images.cv with pinned SHA-256s) that need no account or
-  key; any other dataset is requested from the images.cv API with the free
-  API key from Colab Secrets (``IMAGESCV_API_KEY``) or the environment.
-  Requests identify themselves with ``NOTEBOOK_USER_AGENT``.
+  (fixed files on images.cv with pinned SHA-256s) that need no account,
+  key or API request; any other dataset is requested from the images.cv API
+  with the free API key from Colab Secrets (``IMAGESCV_API_KEY``) or the
+  environment. Requests identify themselves with ``NOTEBOOK_USER_AGENT``.
+* Credentials: the API key is only sent to ``https://api.images.cv``, API
+  calls never follow a redirect, the package ZIP download never carries the
+  key, and every error message goes through ``redact_secrets`` (the key,
+  key-like tokens and the query string of any URL are removed).
 * Split validation: whole-number train/val percentages within the same
   bounds as the images.cv download form, and deterministic hash-ordered
   stratified splitting for data that has no split folders.
@@ -41,6 +45,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import stat
 import time
 import zipfile
@@ -48,10 +53,10 @@ import zlib
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Callable, Iterable
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 # Every request these notebooks make says what it is. No browser-like headers.
-NOTEBOOK_USER_AGENT = "imagescv-notebooks/0.3.0 (+https://github.com/images-cv/images.cv)"
+NOTEBOOK_USER_AGENT = "imagescv-notebooks/0.3.1 (+https://github.com/images-cv/images.cv)"
 
 # ---------------------------------------------------------------------------
 # Safe ZIP extraction
@@ -318,6 +323,44 @@ def stratified_hash_split(items: list[dict], train_pct: int, val_pct: int, *,
 
 
 # ---------------------------------------------------------------------------
+# Credential redaction
+# ---------------------------------------------------------------------------
+
+REDACTED = "[redacted]"
+_SECRET_PATTERNS = (
+    # A named credential with its value: X-API-Key: v, "x-api-key": "v", api_key=v, Authorization: Bearer v, ...
+    (re.compile(r"(?i)([\"']?\b(?:x-api-key|api[_-]?key|apikey|authorization|access[_-]?token|secret)[\"']?\s*[:=]\s*"
+                r"[\"']?)(?:bearer\s+)?[^\s\"',;&}]+"), r"\1" + REDACTED),
+    (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}"), "Bearer " + REDACTED),
+    (re.compile(r"\bicv_[A-Za-z0-9_-]{6,}"), REDACTED),  # images.cv API keys start with icv_
+    # The query string of any URL: signed download links carry their signature there.
+    (re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://[^\s?#\"'<>]+)\?[^\s\"'<>]*"), r"\1?" + REDACTED),
+    # Signing parameters of a link shown without its host (for example "url: /file.zip?<signature>=...").
+    (re.compile(r"(?i)([?&](?:x-goog-[a-z-]+|x-amz-[a-z-]+|signature|googleaccessid|key-pair-id|policy|expires|"
+                r"sig|token)=)[^&\s\"'<>]+"), r"\1" + REDACTED),
+)
+
+
+def redact_secrets(text, secrets: Iterable = (), *, limit: int | None = None) -> str:
+    """``text`` without credentials, for anything shown to the user or written to a report.
+
+    Removes every value in ``secrets`` (for example the current API key), the value of any
+    ``X-API-Key``, ``api_key``, ``Authorization`` (Bearer), access token or secret field, any
+    ``icv_...`` key and the query string of every URL (signed links). With ``limit`` the result
+    is cut to that many characters (after redaction, so no partial secret can remain).
+    """
+    text = "" if text is None else str(text)
+    for secret in secrets or ():
+        if isinstance(secret, str) and len(secret.strip()) >= 4:
+            text = text.replace(secret.strip(), REDACTED)
+    for pattern, replacement in _SECRET_PATTERNS:
+        text = pattern.sub(replacement, text)
+    if limit is not None and len(text) > limit:
+        text = text[:limit].rstrip() + " ..."
+    return text
+
+
+# ---------------------------------------------------------------------------
 # SHA-256 helpers and manifests
 # ---------------------------------------------------------------------------
 
@@ -400,7 +443,8 @@ def download_file(url: str, dest, expected_sha256: str | None = None, *, timeout
     ``validate(part_path)`` (if given) returned None. Anything else deletes
     the ``.part`` file and raises, so a later run can never mistake an
     interrupted, wrong or error-page download for a complete one. Only
-    ``label`` (or the original URL) is printed, never a redirect target.
+    ``label`` (or the URL without its query string) is printed, never a
+    redirect target. The request carries the User-Agent only, never an API key.
     """
     import http.client
     import urllib.error
@@ -409,7 +453,7 @@ def download_file(url: str, dest, expected_sha256: str | None = None, *, timeout
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
-    label = label or url
+    label = redact_secrets(label or url)
     retry = "Check that this runtime has internet access, wait a minute, then run the cell again."
     request = urllib.request.Request(url, headers={"User-Agent": user_agent})
     try:
@@ -437,7 +481,7 @@ def download_file(url: str, dest, expected_sha256: str | None = None, *, timeout
                            f"{exc.expected} byte(s) missing). {retry}") from exc
     except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
         part.unlink(missing_ok=True)
-        raise RuntimeError(f"Could not download {label}: {exc}. {retry}") from exc
+        raise RuntimeError(f"Could not download {label}: {redact_secrets(exc, limit=300)}. {retry}") from exc
     try:
         if expected_sha256:
             verify_sha256(part, expected_sha256, what=label)
@@ -465,7 +509,7 @@ def download_zip(url: str, dest, expected_sha256: str | None = None, *, attempts
     """
     if not isinstance(attempts, int) or attempts < 1:
         raise ValueError(f"attempts must be a whole number >= 1, got {attempts!r}")
-    label = label or url
+    label = redact_secrets(label or url)
     last = None
     for attempt in range(1, attempts + 1):
         try:
@@ -474,11 +518,11 @@ def download_zip(url: str, dest, expected_sha256: str | None = None, *, attempts
         except (RuntimeError, ValueError) as exc:
             last = exc
             if attempt < attempts:
-                print(f"  {label}: attempt {attempt} of {attempts} failed ({exc}) Trying again ...")
+                print(f"  {label}: attempt {attempt} of {attempts} failed ({redact_secrets(exc)}) Trying again ...")
                 time.sleep(retry_wait * attempt)
     raise RuntimeError(
         f"Could not get a valid ZIP for {label} after {attempts} attempt{'s' if attempts != 1 else ''}. "
-        f"Last problem: {last} "
+        f"Last problem: {redact_secrets(last)} "
         f"Nothing was saved, so the next run starts clean: wait a minute and run the cell again."
         + (f" {help_hint}" if help_hint else "")
     ) from last
@@ -521,6 +565,8 @@ def cached_zip(url: str, dest, expected_sha256: str | None = None, *, attempts: 
 # ---------------------------------------------------------------------------
 
 API_BASE_URL = "https://api.images.cv"
+API_KEY_HOST = "api.images.cv"  # the only host the API key is ever sent to (over HTTPS)
+PACKAGE_URL_SCHEMES = ("https",)  # a package download link from /get_link must use one of these
 API_KEY_NAME = "IMAGESCV_API_KEY"
 API_KEYS_URL = "https://images.cv/dashboard/api-keys"
 DAILY_DOWNLOADS_PER_USER = 25
@@ -537,7 +583,7 @@ DEMO_BASE_URL_ENV = "IMAGESCV_NB_DEMO_BASE_URL"
 DEMO_DATASETS = {
     "puffin": {
         "page": "https://images.cv/dataset/puffin-image-classification-dataset",
-        "license": "CC0: Public Domain (source: 100 Bird Species, https://www.kaggle.com/gpiosenka/100-bird-species)",
+        "license": "CC0: Public Domain, as reported by the source (100 Bird Species, https://www.kaggle.com/gpiosenka/100-bird-species)",
         "packages": [
             {"file": "puffin-size_128-color-70-15-15.zip", "output_size": "size_128", "color_type": "color",
              "split_pct": [70, 15, 15], "images": 130, "bytes": 959571,
@@ -549,7 +595,7 @@ DEMO_DATASETS = {
     },
     "cockatoo": {
         "page": "https://images.cv/dataset/cockatoo-image-classification-dataset",
-        "license": "CC0: Public Domain (source: 100 Bird Species, https://www.kaggle.com/gpiosenka/100-bird-species)",
+        "license": "CC0: Public Domain, as reported by the source (100 Bird Species, https://www.kaggle.com/gpiosenka/100-bird-species)",
         "packages": [
             {"file": "cockatoo-nochange-color-70-15-15.zip", "output_size": "nochange", "color_type": "color",
              "split_pct": [70, 15, 15], "images": 167, "bytes": 1922895,
@@ -694,23 +740,53 @@ def api_headers(api_key: str | None = None) -> dict:
     return headers
 
 
+def api_key_allowed_for(url: str) -> bool:
+    """True only for an ``https://api.images.cv`` URL: the one place the API key is ever sent."""
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return False
+    return (parts.scheme == "https" and (parts.hostname or "").lower() == API_KEY_HOST
+            and port in (None, 443) and parts.username is None and parts.password is None)
+
+
+def _server_detail(data) -> str:
+    """The ``error`` or ``message`` text of a JSON answer: one line, redacted, at most 300 characters."""
+    if not isinstance(data, dict):
+        return ""
+    error = data.get("error")
+    if isinstance(error, dict):
+        error = error.get("message")
+    text = error or data.get("message") or ""
+    if not isinstance(text, str):
+        return ""
+    return redact_secrets(" ".join(text.split()), limit=300)
+
+
 def api_error_message(path: str, status: int | None, raw: bytes, content_type: str = "", *,
                       retry_after: str | None = None) -> str:
-    """A plain explanation of a failed images.cv API call (never includes the key)."""
+    """A plain, bounded explanation of a failed images.cv API call.
+
+    Only the server's ``error`` or ``message`` text is used (redacted, at most 300 characters),
+    never the raw JSON or HTML body.
+    """
     server = ""
     if "json" in (content_type or "").lower():
         try:
             data = json.loads(raw.decode("utf-8", "replace"))
         except ValueError:
             data = None
-        if isinstance(data, dict):
-            error = data.get("error")
-            if isinstance(error, dict):
-                error = error.get("message")
-            server = str(error or data.get("message") or "").strip()
+        server = _server_detail(data)
     head = raw[:512].lstrip().lower()
     is_page = not server and (head.startswith(_HTML_STARTS) or b"<html" in head)
     later = " Wait a minute and run the cell again."
+    if status is not None and 300 <= status < 400:
+        return (f"images.cv answered {path} with a redirect (HTTP {status}). It was not followed, so your "
+                f"API key was not sent anywhere else.{later} If it keeps happening, please open an issue at "
+                f"https://github.com/images-cv/images.cv/issues")
     if status == 401:
         return (f"Your images.cv API key was not accepted (it may be mistyped, revoked or deleted). Check it, "
                 f"or create a new free key at {API_KEYS_URL}, update the {API_KEY_NAME} secret and run the "
@@ -736,26 +812,50 @@ def api_error_message(path: str, status: int | None, raw: bytes, content_type: s
     if is_page:
         return (f"{path} returned a web page instead of JSON (HTTP {status}); the request was probably "
                 f"stopped before it reached the API.{later}")
+    if status is not None and 200 <= status < 300:
+        if not raw.strip():
+            return f"{path} returned an empty answer (HTTP {status}).{later}"
+        return f"{path} returned an answer that is not JSON (HTTP {status}).{later}"
     return f"{path} failed (HTTP {status}){': ' + server if server else ''}.{later}"
+
+
+def _api_open(request, timeout):
+    """Open an API request without following redirects: a 3xx answer raises ``HTTPError``."""
+    import urllib.request
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    return urllib.request.build_opener(_NoRedirect).open(request, timeout=timeout)
 
 
 def api_post(path: str, body: dict, *, api_key: str | None = None, timeout: int = 60, retries: int = 2,
              base_url: str | None = None) -> dict:
     """POST JSON to the images.cv API and return the decoded answer.
 
-    Sends ``api_headers(api_key)``. Network failures are retried ``retries`` times; an HTTP
-    error is not retried and raises ``ImagesCvApiError`` with ``api_error_message``.
+    Sends ``api_headers()`` plus, if given, the API key, which is only ever sent to
+    ``https://api.images.cv`` (``api_key_allowed_for``) and never on a redirect: redirects are
+    not followed. Network failures are retried ``retries`` times; an HTTP error is not retried
+    and raises ``ImagesCvApiError`` with ``api_error_message``. Every message is redacted.
     """
     import urllib.error
     import urllib.request
 
     url = f"{(base_url or API_BASE_URL).rstrip('/')}{path}"
+    if api_key and not api_key_allowed_for(url):
+        raise ValueError(f"Refusing to send the images.cv API key to {redact_secrets(url, [api_key])}: "
+                         f"it is only ever sent to https://{API_KEY_HOST}.")
+    secrets = [api_key] if api_key else []
     data = json.dumps(body).encode("utf-8")
     raw, content_type, status = b"", "", None
+    later = " Wait a minute and run the cell again."
     for attempt in range(retries + 1):
-        request = urllib.request.Request(url, data=data, headers=api_headers(api_key), method="POST")
+        request = urllib.request.Request(url, data=data, headers=api_headers(), method="POST")
+        if api_key:
+            request.add_unredirected_header("X-API-Key", api_key)
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as resp:
+            with _api_open(request, timeout) as resp:
                 raw, content_type, status = resp.read(), resp.headers.get("Content-Type", ""), resp.status
             break
         except urllib.error.HTTPError as exc:
@@ -766,31 +866,81 @@ def api_post(path: str, body: dict, *, api_key: str | None = None, timeout: int 
             headers = exc.headers or {}
             message = api_error_message(path, exc.code, error_body, headers.get("Content-Type", ""),
                                         retry_after=headers.get("Retry-After"))
-            raise ImagesCvApiError(message, status=exc.code) from None
+            raise ImagesCvApiError(redact_secrets(message, secrets), status=exc.code) from None
         except OSError as exc:
             if attempt == retries:
-                raise ImagesCvApiError(f"Network error calling {path}: {exc}. Check that this runtime has "
-                                       f"internet access, then run the cell again.") from None
+                raise ImagesCvApiError(f"Network error calling {path}: {redact_secrets(exc, secrets, limit=300)}. "
+                                       f"Check that this runtime has internet access, then run the cell "
+                                       f"again.") from None
             time.sleep(2 * (attempt + 1))
     if "application/json" not in content_type.lower():
-        raise ImagesCvApiError(api_error_message(path, status, raw, content_type), status=status)
-    answer = json.loads(raw.decode("utf-8"))
-    if not isinstance(answer, dict) or answer.get("isError"):
-        raise ImagesCvApiError(f"{path} returned an error: {answer}", status=status)
+        raise ImagesCvApiError(redact_secrets(api_error_message(path, status, raw, content_type), secrets),
+                               status=status)
+    if not raw.strip():
+        raise ImagesCvApiError(f"{path} returned an empty answer (HTTP {status}).{later}", status=status)
+    try:
+        answer = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        raise ImagesCvApiError(f"{path} returned an answer that is not valid JSON (HTTP {status}).{later}",
+                               status=status) from None
+    if not isinstance(answer, dict):
+        raise ImagesCvApiError(f"{path} returned an answer this notebook cannot read (not a JSON object, "
+                               f"HTTP {status}).{later}", status=status)
+    if answer.get("isError"):
+        detail = redact_secrets(_server_detail(answer), secrets)
+        raise ImagesCvApiError(f"{path} returned an error{': ' + detail if detail else ' without details'}."
+                               f"{later}", status=status)
     return answer
+
+
+def dataset_image_count(answer) -> int:
+    """The image count (``sumCounter``) of a ``/get_items_image_category`` answer.
+
+    0 when images.cv reports no images: no ``data``, empty ``data`` or a zero count. Raises
+    ``ValueError`` with a short plain reason when the answer has an unexpected shape, so a broken
+    answer is reported as such instead of as an unknown dataset or a traceback.
+    """
+    if not isinstance(answer, dict):
+        raise ValueError("the answer is not a JSON object")
+    data = answer.get("data")
+    if data is None or data == "" or data == [] or data == {}:
+        return 0
+    if not isinstance(data, dict):
+        raise ValueError("the dataset preview is not a JSON object")
+    count = data.get("sumCounter")
+    if count is None or count == "":
+        return 0
+    if isinstance(count, bool) or not isinstance(count, (int, float, str)):
+        raise ValueError("the image count is not a number")
+    try:
+        number = float(count)
+    except ValueError:
+        raise ValueError("the image count is not a number") from None
+    if number != number or number < 0 or number != int(number):
+        raise ValueError("the image count is not a whole number")
+    return int(number)
 
 
 def get_dataset_metadata(slug: str, *, api_key: str | None = None) -> dict:
     """The dataset preview from ``/get_items_image_category`` (``sumCounter`` is the image count).
 
-    Needs no key. Raises ``UnknownDatasetError`` with ``UNKNOWN_KEY_MESSAGE`` when images.cv has
-    no images for ``slug``, so a wrong key stops here instead of producing an empty package.
+    Works without a key; the notebooks call it only after the key was found and send it along
+    (an invalid key then stops here with HTTP 401). Raises ``UnknownDatasetError`` with
+    ``UNKNOWN_KEY_MESSAGE`` when images.cv has no images for ``slug``, so a wrong dataset key stops
+    here instead of producing an empty package, and ``ImagesCvApiError`` with a plain message for an
+    empty, non-JSON or unreadable answer. Example datasets need no call at all: their image counts are
+    pinned in ``DEMO_DATASETS``.
     """
-    data = (api_post("/get_items_image_category", {"category": slug, "start_after": 0},
-                     api_key=api_key).get("data") or {})
-    if not data.get("sumCounter"):
+    answer = api_post("/get_items_image_category", {"category": slug, "start_after": 0}, api_key=api_key)
+    try:
+        count = dataset_image_count(answer)
+    except ValueError as exc:
+        raise ImagesCvApiError(f"/get_items_image_category returned an answer this notebook cannot read "
+                               f"({exc}). Wait a minute and run the cell again. If it keeps happening, please "
+                               f"open an issue at https://github.com/images-cv/images.cv/issues") from None
+    if not count:
         raise UnknownDatasetError(UNKNOWN_KEY_MESSAGE.format(slug=slug))
-    return data
+    return {**answer["data"], "sumCounter": count}
 
 
 def request_package_url(slug: str, *, output_size: str, color_type: str, split_pct, api_key: str,
@@ -798,7 +948,8 @@ def request_package_url(slug: str, *, output_size: str, color_type: str, split_p
     """Have the images.cv API build a package and return its download link (never printed).
 
     The same calls the imagescv Python library makes: ``/download_images`` starts the job (one
-    of the key's daily downloads), ``/get_link`` is polled until the ZIP is ready.
+    of the key's daily downloads), ``/get_link`` is polled until the ZIP is ready. A link that is
+    not ``https`` (``PACKAGE_URL_SCHEMES``) is refused. The link is later downloaded without the key.
     """
     if not api_key:
         raise ApiKeyRequiredError(api_key_help(slug))
@@ -816,6 +967,9 @@ def request_package_url(slug: str, *, output_size: str, color_type: str, split_p
         answer = api_post("/get_link", {"link_id": link_id}, api_key=api_key)
         url = (answer.get("data") or {}).get("public_url") or ""
         if url:
+            if not isinstance(url, str) or url.split(":", 1)[0].lower() not in PACKAGE_URL_SCHEMES:
+                raise ImagesCvApiError("/get_link returned a download link that is not https, so it was not "
+                                       "opened. Wait a minute and run the cell again.")
             return url
         if time.monotonic() > deadline:
             raise ImagesCvApiError(f"Timed out after {timeout_seconds}s waiting for the {slug!r} package. "

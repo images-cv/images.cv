@@ -32,13 +32,14 @@ request (same slug/size/color/split/augmentations) may return instantly,
 because a finished package with the same options can be reused. This is
 expected, not a bug.
 
-**Operational gotcha:** the API has automated-traffic protection. Requests
-without a realistic browser-like `User-Agent` (and ideally `Origin`/
-`Referer`) header can be refused with an HTML page and HTTP 403, even
-though the request itself was well-formed. The notebook and
-`examples/download_dataset.py` both set these headers and treat an
-HTML/non-ZIP response as an error rather than silently corrupting a `.zip`
-file. See `docs/notebook-usage.md` for the exact symptom.
+**Operational gotcha:** the API has automated-traffic protection, so a
+well-formed request can still be refused with an HTML page and HTTP 403. The
+notebooks and `examples/download_dataset.py` identify themselves with their
+own User-Agent (`imagescv-notebooks/<version>`), send the free API key
+(`X-API-Key`) only to `https://api.images.cv`, do not follow redirects on API
+calls, download the finished ZIP without the key, and treat an HTML/non-ZIP
+response as an error rather than silently corrupting a `.zip` file. See
+`docs/notebook-usage.md` for the exact symptom.
 
 ## 2. Dataset identifiers ("slugs")
 

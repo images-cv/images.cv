@@ -571,8 +571,14 @@ def test_notebook05_rejects_unsafe_zip_without_writing_outside(offline_env):
     assert not (work / "user_data" / "00_evil" / "data").exists(), "nothing may be extracted from a rejected ZIP"
 
 
-def run_notebook_with_fake_api(workdir: Path, params: dict, image_count: int):
-    """Like run_notebook, but the helper's API calls answer from a stub (the network stays blocked)."""
+def run_notebook_with_fake_api(workdir: Path, params: dict, image_count: int = 0, fail_status: int | None = None,
+                               raw_answer: tuple[bytes, str, int] | None = None):
+    """Like run_notebook, but the helper's API calls answer from a stub (the network stays blocked).
+
+    Every call is appended to ``workdir/api_calls.jsonl`` as ``[path, category, key_sent]``; with
+    ``fail_status`` every call fails with that HTTP status (for example a blocked anonymous preview).
+    With ``raw_answer`` (body, content type, HTTP status) only the transport is stubbed, so the
+    helper's real ``api_post`` and ``get_dataset_metadata`` read that answer."""
     import nbclient
 
     nb = nbformat.read(NOTEBOOK, as_version=4)
@@ -580,11 +586,40 @@ def run_notebook_with_fake_api(workdir: Path, params: dict, image_count: int):
     lines = ["# Injected by tests/test_notebook05_offline.py"] + [f"{k} = {v!r}" for k, v in params.items()]
     nb.cells.insert(index + 1, nbformat.v4.new_code_cell("\n".join(lines)))
     helper_cell = next(i for i, c in enumerate(nb.cells) if "_spec.loader.exec_module(nbh)" in c.source)
-    stub = ("API_CALLS = []\n"
+    stub = ("import json as _json\n"
+            f"_CALLS_FILE = {str(workdir / 'api_calls.jsonl')!r}\n"
             "def _fake_api_post(path, body, **kwargs):\n"
-            "    API_CALLS.append((path, bool(kwargs.get('api_key'))))\n"
+            "    with open(_CALLS_FILE, 'a', encoding='utf-8') as _fh:\n"
+            "        _fh.write(_json.dumps([path, body.get('category'), bool(kwargs.get('api_key'))]) + '\\n')\n"
+            f"    if {fail_status!r}:\n"
+            f"        raise nbh.ImagesCvApiError('refused (HTTP {fail_status})', status={fail_status!r})\n"
             f"    return {{'isError': False, 'data': {{'sumCounter': {image_count}}}}}\n"
             "nbh.api_post = _fake_api_post\n")
+    if raw_answer is not None:
+        body, content_type, status = raw_answer
+        stub = ("import email.message as _em, io as _io, json as _json, urllib.error as _ue, urllib.parse as _up\n"
+                f"_CALLS_FILE = {str(workdir / 'api_calls.jsonl')!r}\n"
+                f"_BODY, _CTYPE, _STATUS = {body!r}, {content_type!r}, {status!r}\n"
+                "class _Resp:\n"
+                "    status = _STATUS\n"
+                "    headers = {'Content-Type': _CTYPE}\n"
+                "    def read(self, *a):\n"
+                "        return _BODY\n"
+                "    def __enter__(self):\n"
+                "        return self\n"
+                "    def __exit__(self, *e):\n"
+                "        return False\n"
+                "def _fake_open(request, timeout=None):\n"
+                "    with open(_CALLS_FILE, 'a', encoding='utf-8') as _fh:\n"
+                "        _fh.write(_json.dumps([_up.urlsplit(request.full_url).path,\n"
+                "                               _json.loads(request.data).get('category'),\n"
+                "                               request.get_header('X-api-key') is not None]) + '\\n')\n"
+                "    if _STATUS >= 400:\n"
+                "        _m = _em.Message()\n"
+                "        _m['Content-Type'] = _CTYPE\n"
+                "        raise _ue.HTTPError(request.full_url, _STATUS, 'error', _m, _io.BytesIO(_BODY))\n"
+                "    return _Resp()\n"
+                "nbh._api_open = _fake_open\n")
     nb.cells.insert(helper_cell + 1, nbformat.v4.new_code_cell(stub))
     run_dir = workdir / "run"
     run_dir.mkdir(exist_ok=True)
@@ -593,8 +628,35 @@ def run_notebook_with_fake_api(workdir: Path, params: dict, image_count: int):
     client.execute()
 
 
+def api_calls(workdir: Path) -> list:
+    log = workdir / "api_calls.jsonl"
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
+
+
+SENTINEL_KEY = "icv_SENTINEL_" + "n" * 28  # synthetic, never a real key
+
+
 def test_notebook05_unknown_dataset_key_stops_before_any_download(offline_env, monkeypatch):
-    """The end of a page address is not a key: images.cv has 0 images for it. Stop, download nothing."""
+    """The end of a page address is not a key: images.cv has 0 images for it. With the API key the
+    dataset key is checked (with the key) and the run stops; nothing is downloaded."""
+    import nbclient
+
+    monkeypatch.setenv("IMAGESCV_API_KEY", SENTINEL_KEY)
+    work = offline_env / "work"
+    with pytest.raises(nbclient.exceptions.CellExecutionError) as info:
+        run_notebook_with_fake_api(offline_env, {"DATA_SOURCE": "imagescv",
+                                                 "DATASET_SLUGS": ["puffin", "puffin-image-classification-dataset"],
+                                                 "WORK_DIR": str(work)}, image_count=0)
+    message = str(info.value)
+    assert "UnknownDatasetError" in message
+    assert ("No images were found for 'puffin-image-classification-dataset'. Use the Copy for Colab button "
+            "on the dataset page to get the exact key, e.g. puffin.") in message
+    assert SENTINEL_KEY not in message
+    assert api_calls(offline_env) == [["/get_items_image_category", "puffin-image-classification-dataset", True]]
+    assert not (work / "downloads").exists()
+
+
+def test_notebook05_unknown_dataset_key_without_a_key_shows_the_key_steps(offline_env, monkeypatch):
     import nbclient
 
     monkeypatch.delenv("IMAGESCV_API_KEY", raising=False)
@@ -603,11 +665,52 @@ def test_notebook05_unknown_dataset_key_stops_before_any_download(offline_env, m
         run_notebook_with_fake_api(offline_env, {"DATA_SOURCE": "imagescv",
                                                  "DATASET_SLUGS": ["puffin-image-classification-dataset"],
                                                  "WORK_DIR": str(work)}, image_count=0)
+    assert "ApiKeyRequiredError" in str(info.value) and "UnknownDatasetError" not in str(info.value)
+    assert api_calls(offline_env) == [] and not (work / "downloads").exists()
+
+
+def test_notebook05_blocked_preview_still_shows_the_key_steps(offline_env, monkeypatch):
+    """A mixed demo/custom list with the anonymous preview unavailable: the key steps, no request."""
+    import nbclient
+
+    monkeypatch.delenv("IMAGESCV_API_KEY", raising=False)
+    work = offline_env / "work"
+    with pytest.raises(nbclient.exceptions.CellExecutionError) as info:
+        run_notebook_with_fake_api(offline_env, {"DATA_SOURCE": "imagescv", "DATASET_SLUGS": ["cockatoo", "pug"],
+                                                 "WORK_DIR": str(work)}, image_count=123, fail_status=403)
     message = str(info.value)
-    assert "UnknownDatasetError" in message
-    assert ("No images were found for 'puffin-image-classification-dataset'. Use the Copy for Colab button "
-            "on the dataset page to get the exact key, e.g. puffin.") in message
-    assert "ApiKeyRequiredError" not in message  # the wrong key is reported before the key is asked for
+    assert "ApiKeyRequiredError" in message and "'pug' is not one of the example datasets" in message
+    assert "ImagesCvApiError" not in message and api_calls(offline_env) == []
+
+
+def test_notebook05_example_with_another_size_needs_the_key(offline_env, monkeypatch):
+    import nbclient
+
+    monkeypatch.delenv("IMAGESCV_API_KEY", raising=False)
+    work = offline_env / "work"
+    with pytest.raises(nbclient.exceptions.CellExecutionError) as info:
+        run_notebook_with_fake_api(offline_env, {"DATA_SOURCE": "imagescv", "DATASET_SLUGS": ["puffin", "cockatoo"],
+                                                 "OUTPUT_SIZE": "size_64", "WORK_DIR": str(work)}, image_count=130)
+    message = str(info.value)
+    assert "ApiKeyRequiredError" in message and "'puffin' is an example dataset, but" in message
+    assert api_calls(offline_env) == [] and not (work / "downloads").exists()
+
+
+def test_notebook05_with_a_key_checks_only_the_custom_slugs_and_their_size(offline_env, monkeypatch):
+    """Mixed list with a key: the examples get no request; the custom slug is checked with the key and a
+    dataset above IMAGESCV_MAX_IMAGES stops before any package job."""
+    import nbclient
+
+    monkeypatch.setenv("IMAGESCV_API_KEY", SENTINEL_KEY)
+    work = offline_env / "work"
+    with pytest.raises(nbclient.exceptions.CellExecutionError) as info:
+        run_notebook_with_fake_api(offline_env, {"DATA_SOURCE": "imagescv",
+                                                 "DATASET_SLUGS": ["puffin", "pug", "cockatoo"],
+                                                 "IMAGESCV_MAX_IMAGES": 500, "WORK_DIR": str(work)},
+                                   image_count=9000)
+    message = str(info.value)
+    assert "'pug' has 9000 images, above IMAGESCV_MAX_IMAGES = 500" in message and SENTINEL_KEY not in message
+    assert api_calls(offline_env) == [["/get_items_image_category", "pug", True]]
     assert not (work / "downloads").exists()
 
 
@@ -625,4 +728,44 @@ def test_notebook05_other_dataset_without_key_stops_before_any_download(offline_
     assert "ApiKeyRequiredError" in message
     assert "'golden_pheasant' is not one of the example datasets" in message
     assert "https://images.cv/dashboard/api-keys" in message and "IMAGESCV_API_KEY" in message
+    assert api_calls(offline_env) == []  # the key steps come before any request
     assert not (work / "downloads").exists()
+
+
+HTML_PAGE = b"<!DOCTYPE html><html><body>Just a moment...</body></html>"
+
+
+@pytest.mark.parametrize("raw_answer, error, expected", [
+    ((HTML_PAGE, "text/html", 200), "ImagesCvApiError", "returned a web page instead of JSON (HTTP 200)"),
+    ((b"", "application/json", 200), "ImagesCvApiError", "returned an empty answer (HTTP 200)"),
+    ((b"{not json", "application/json", 200), "ImagesCvApiError", "not valid JSON"),
+    ((b'{"isError": false, "data": []}', "application/json", 200), "UnknownDatasetError", "No images were found for 'pug'"),
+    ((b'{"isError": false, "data": {"sumCounter": 0}}', "application/json", 200), "UnknownDatasetError",
+     "No images were found for 'pug'"),
+    ((b'{"error": "maintenance"}', "application/json", 503), "ImagesCvApiError", "images.cv is busy right now: maintenance"),
+], ids=["200-html", "200-empty", "200-invalid-json", "200-data-empty-list", "200-zero-count", "503"])
+def test_notebook05_odd_preview_answers_with_a_key_are_clear_errors(offline_env, monkeypatch, raw_answer, error,
+                                                                     expected):
+    import nbclient
+
+    monkeypatch.setenv("IMAGESCV_API_KEY", SENTINEL_KEY)
+    work = offline_env / "work"
+    with pytest.raises(nbclient.exceptions.CellExecutionError) as info:
+        run_notebook_with_fake_api(offline_env, {"DATA_SOURCE": "imagescv", "DATASET_SLUGS": ["puffin", "pug"],
+                                                 "WORK_DIR": str(work)}, raw_answer=raw_answer)
+    message = str(info.value)
+    assert error in message and expected in message and SENTINEL_KEY not in message
+    assert api_calls(offline_env) == [["/get_items_image_category", "pug", True]]
+    assert not (work / "downloads").exists()
+
+
+def test_notebook05_odd_preview_answer_without_a_key_still_shows_the_key_steps(offline_env, monkeypatch):
+    import nbclient
+
+    monkeypatch.delenv("IMAGESCV_API_KEY", raising=False)
+    with pytest.raises(nbclient.exceptions.CellExecutionError) as info:
+        run_notebook_with_fake_api(offline_env, {"DATA_SOURCE": "imagescv", "DATASET_SLUGS": ["puffin", "pug"],
+                                                 "WORK_DIR": str(offline_env / "work")},
+                                   raw_answer=(HTML_PAGE, "text/html", 200))
+    assert "ApiKeyRequiredError" in str(info.value) and "Add new secret" in str(info.value)
+    assert api_calls(offline_env) == []

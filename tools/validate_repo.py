@@ -5,7 +5,8 @@ Checks every notebook under notebooks/ (nbformat validity, cleared outputs,
 Python syntax), scans tracked text files for credentials and signed URLs,
 verifies README/docs local links and Colab badge paths, the SHA-256 pins in
 notebooks (and that HELPER_REF is a full commit SHA whose files match those
-pins), the starter's verbatim helper copies, the fixture manifests and the
+pins), the verbatim helper copies in the starter notebook and
+examples/download_dataset.py, the fixture manifests and the
 root MIT LICENSE file. Checks that belong to one notebook or fixture (for
 example notebook 01 and its TrashNet split list) run only when those files are
 present, so the repository validates with or without them.
@@ -32,18 +33,25 @@ HELPER = NOTEBOOK_DIR / "_shared" / "imagescv_nb.py"
 STARTER = NOTEBOOK_DIR / "images_cv_starter.ipynb"
 STARTER_COPIES = ["UnsafeArchiveError", "zip_member_name_problem", "safe_extract_zip",
                   "safe_path_component", "download_cache_key", "check_package_meta",
-                  "validate_split_percentages",
+                  "validate_split_percentages", "redact_secrets",
                   "sha256_file", "verify_sha256", "InvalidArchiveError", "zip_archive_problem",
                   "download_file", "download_zip", "cached_zip",
-                  "ApiKeyRequiredError", "UnknownDatasetError", "get_dataset_metadata", "ImagesCvApiError", "demo_options_text", "demo_package",
-                  "read_api_key", "api_key_help", "require_api_key", "api_headers",
-                  "api_error_message", "api_post", "request_package_url", "get_dataset_zip"]
+                  "ApiKeyRequiredError", "UnknownDatasetError", "get_dataset_metadata", "ImagesCvApiError",
+                  "demo_options_text", "demo_package", "read_api_key", "api_key_help", "require_api_key",
+                  "api_headers", "api_key_allowed_for", "_server_detail", "api_error_message", "_api_open",
+                  "api_post", "dataset_image_count", "request_package_url", "get_dataset_zip"]
 # Module-level constants the starter copies too (the example-dataset list, the User-Agent, ...).
-STARTER_CONSTANT_COPIES = ["NOTEBOOK_USER_AGENT", "_HTML_STARTS", "API_BASE_URL", "API_KEY_NAME",
+STARTER_CONSTANT_COPIES = ["NOTEBOOK_USER_AGENT", "_HTML_STARTS", "REDACTED", "_SECRET_PATTERNS", "API_BASE_URL",
+                           "API_KEY_HOST", "PACKAGE_URL_SCHEMES", "API_KEY_NAME",
                            "API_KEYS_URL", "DAILY_DOWNLOADS_PER_USER", "FREE_USE_SENTENCE",
                            "DEMO_BASE_URL", "DEMO_BASE_URL_ENV", "DEMO_DATASETS", "UNKNOWN_KEY_MESSAGE"]
+# examples/download_dataset.py is standalone too: it copies the cache, ZIP, extraction and redaction code.
 EXAMPLE_SCRIPT = REPO / "examples" / "download_dataset.py"
-EXAMPLE_CONSTANT_COPIES = ["DEMO_BASE_URL", "DEMO_DATASETS", "UNKNOWN_KEY_MESSAGE"]
+EXAMPLE_COPIES = ["UnsafeArchiveError", "zip_member_name_problem", "safe_extract_zip", "safe_path_component",
+                  "download_cache_key", "check_package_meta", "validate_split_percentages", "redact_secrets",
+                  "sha256_file", "zip_archive_problem", "api_key_allowed_for", "_server_detail", "dataset_image_count"]
+EXAMPLE_CONSTANT_COPIES = ["NOTEBOOK_USER_AGENT", "API_BASE_URL", "API_KEYS_URL", "API_KEY_HOST", "DEMO_BASE_URL",
+                           "DEMO_DATASETS", "UNKNOWN_KEY_MESSAGE", "REDACTED", "_SECRET_PATTERNS", "_HTML_STARTS"]
 # The same two comment lines sit next to every notebook's default (demo) data setting.
 DEMO_COMMENT = ("# Demo dataset: runs free without a key. For any other images.cv dataset, add your free API key\n"
                 "# as IMAGESCV_API_KEY in Colab Secrets (get one at https://images.cv/dashboard/api-keys).\n")
@@ -323,9 +331,16 @@ def check_starter_copies(loaded: dict) -> None:
         elif starter_consts.get(name) != helper_consts[name]:
             fail(f"starter notebook's copy of {name} differs from notebooks/_shared/imagescv_nb.py")
     if EXAMPLE_SCRIPT.is_file():
-        example_consts = constants(ast.parse(EXAMPLE_SCRIPT.read_text(encoding="utf-8")).body)
+        example_body = ast.parse(EXAMPLE_SCRIPT.read_text(encoding="utf-8")).body
+        example_consts = constants(example_body)
         for name in EXAMPLE_CONSTANT_COPIES:
             if example_consts.get(name) != helper_consts.get(name):
+                fail(f"{rel(EXAMPLE_SCRIPT)}: its copy of {name} differs from notebooks/_shared/imagescv_nb.py")
+        example_defs = {n.name: ast.dump(n) for n in example_body if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
+        for name in EXAMPLE_COPIES:
+            if name not in example_defs:
+                fail(f"{rel(EXAMPLE_SCRIPT)} no longer defines {name} (copied from imagescv_nb.py)")
+            elif example_defs[name] != helper_defs.get(name):
                 fail(f"{rel(EXAMPLE_SCRIPT)}: its copy of {name} differs from notebooks/_shared/imagescv_nb.py")
     version = re.search(r'^__version__ = "([^"]+)"', HELPER.read_text(encoding="utf-8"), flags=re.M)
     agent = re.search(r'^NOTEBOOK_USER_AGENT = "imagescv-notebooks/([^ "]+) ', HELPER.read_text(encoding="utf-8"),

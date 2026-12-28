@@ -148,9 +148,13 @@ def test_validator_accepts_the_current_pin(monkeypatch):
 def test_validator_rejects_a_commit_whose_helper_differs_from_the_pin(monkeypatch):
     ref, helper_sha = current_pin()
     validator = load_validator()
-    older = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", f"{ref}~1"],
-                           capture_output=True, text=True).stdout.strip()
+    # The parent of the last commit (up to the pin) that changed the helper has another version
+    # of it. HELPER_REF~1 is not enough: the pinned commit or its parent may leave the helper alone.
+    changed = subprocess.run(["git", "-C", str(REPO_ROOT), "log", "-1", "--format=%H", ref, "--",
+                              "notebooks/_shared/imagescv_nb.py"], capture_output=True, text=True).stdout.strip()
+    older = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", f"{changed}~1"],
+                           capture_output=True, text=True).stdout.strip() if changed else ""
     if not older or not validator.commit_available(older):
-        pytest.skip("parent of the pinned commit not in this clone (shallow checkout)")
+        pytest.skip("parent of the commit that last changed the helper not in this clone (shallow checkout)")
     failures = validator_failures(older, helper_sha, monkeypatch)
     assert any("does not match its pinned SHA-256" in f for f in failures), failures

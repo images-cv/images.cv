@@ -23,8 +23,10 @@ notebook, which pins the current helper.
 ## Changing the helper (or a pinned fixture file)
 
 1. Change `notebooks/_shared/imagescv_nb.py`. If you change one of the
-   functions the starter notebook copies, update the copy in
-   `images_cv_starter.ipynb` too (CI compares them).
+   functions or constants the starter notebook or
+   `examples/download_dataset.py` copies, update those copies too (CI
+   compares them; the lists are `STARTER_COPIES` and `EXAMPLE_COPIES` in
+   `tools/validate_repo.py`).
 2. Update `HELPER_SHA256` (and any other changed `*_SHA256` pin) in every
    notebook that loads the file, and commit the helper together with the
    notebook code that needs it.

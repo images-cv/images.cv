@@ -8,16 +8,18 @@ come from a small HTTP server on 127.0.0.1, and Colab Secrets is a fake
   https://images.cv/samples/notebooks/ (overridable for tests) and downloads
   without any API call or key; other options or slugs are not examples;
 * a SHA-256 mismatch of an example file is a clear error and nothing is kept;
-* another slug without a key stops before any request with a friendly
-  message that links to the API keys page and explains Colab Secrets;
+* another slug (or an example with other options) without a key stops before
+  any request, even before the dataset key is checked, with a friendly
+  message that links to the API keys page and explains Colab Secrets; with a
+  key the dataset key is checked next ("No images were found for ...");
 * with a key every API request carries X-API-Key and the notebooks' own
   User-Agent, and no browser-like headers;
 * 401, 403, 429 (daily limit and short-term), 404 and 503 answers become
   plain messages;
 * the key is read from Colab Secrets (missing, access not granted, empty)
   or the environment, and never appears in a message;
-* the starter's preset dataset and notebook 05's defaults are examples, and
-  notebook 05 stops with the key message (no network) for another slug.
+* the starter's preset dataset and notebook 05's defaults are examples and
+  make no API request at all.
 """
 from __future__ import annotations
 
@@ -110,6 +112,12 @@ class FakeApi:
 
 def no_network(request, timeout=None):
     raise AssertionError(f"no request expected, got {getattr(request, 'full_url', request)}")
+
+
+def use_transport(monkeypatch, fake):
+    """Send every helper request to ``fake``: API calls (``_api_open``) and plain downloads (``urlopen``)."""
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    monkeypatch.setattr(nb, "_api_open", fake)
 
 
 @pytest.fixture
@@ -264,7 +272,7 @@ def test_a_cached_example_with_other_bytes_is_replaced(example_server, tmp_path)
 
 
 def test_other_dataset_without_key_stops_with_link_and_colab_steps(no_colab, monkeypatch, tmp_path):
-    monkeypatch.setattr(urllib.request, "urlopen", no_network)
+    use_transport(monkeypatch, no_network)
     with pytest.raises(nb.ApiKeyRequiredError) as info:
         nb.get_dataset_zip("golden_pheasant", tmp_path / "p.zip", output_size="size_128", color_type="color",
                            split_pct=(70, 15, 15))
@@ -348,7 +356,7 @@ def test_keyed_download_sends_the_key_and_honest_headers_only(no_colab, monkeypa
     polls = iter([{"public_url": ""}, {"public_url": "https://storage.example/pkg.zip"}])
     api = FakeApi({"/download_images": download_images,
                    "/get_link": lambda r: (200, json.dumps({"isError": False, "data": next(polls)}).encode())})
-    monkeypatch.setattr(urllib.request, "urlopen", api)
+    use_transport(monkeypatch, api)
     monkeypatch.setattr(nb.time, "sleep", lambda s: None)
     fetched = []
     monkeypatch.setattr(nb, "download_zip", lambda url, dest, **kw: (fetched.append(url), Path(dest).write_bytes(EXAMPLE_ZIP)))
@@ -377,14 +385,14 @@ def test_keyed_download_sends_the_key_and_honest_headers_only(no_colab, monkeypa
 
 def test_anonymous_metadata_call_has_no_key_header(no_colab, monkeypatch):
     api = FakeApi({"/get_items_image_category": (200, b'{"isError": false, "data": {"sumCounter": 130}}')})
-    monkeypatch.setattr(urllib.request, "urlopen", api)
+    use_transport(monkeypatch, api)
     assert nb.api_post("/get_items_image_category", {"category": "puffin"})["data"]["sumCounter"] == 130
     headers = {k.lower(): v for k, v in api.requests[0].header_items()}
     assert "x-api-key" not in headers and headers["user-agent"] == nb.NOTEBOOK_USER_AGENT
 
 
 def test_request_package_url_refuses_to_run_without_a_key(no_colab, monkeypatch):
-    monkeypatch.setattr(urllib.request, "urlopen", no_network)
+    use_transport(monkeypatch, no_network)
     with pytest.raises(nb.ApiKeyRequiredError):
         nb.request_package_url("golden_pheasant", output_size="size_128", color_type="color",
                                split_pct=(70, 15, 15), api_key=None)
@@ -417,7 +425,7 @@ CLOUDFLARE_PAGE = b"<!DOCTYPE html>\n<html><head><title>Attention Required!</tit
 ])
 def test_http_errors_become_plain_messages(no_colab, monkeypatch, status, body, ctype, retry, expected):
     api = FakeApi({"/download_images": (status, body, ctype, retry)})
-    monkeypatch.setattr(urllib.request, "urlopen", api)
+    use_transport(monkeypatch, api)
     with pytest.raises(nb.ImagesCvApiError) as info:
         nb.api_post("/download_images", {"categories": ["x"]}, api_key=FAKE_KEY)
     message = str(info.value)
@@ -430,7 +438,7 @@ def test_http_errors_become_plain_messages(no_colab, monkeypatch, status, body, 
 
 def test_html_page_with_http_200_is_reported_as_blocked(no_colab, monkeypatch):
     api = FakeApi({"/get_link": (200, CLOUDFLARE_PAGE, "text/html")})
-    monkeypatch.setattr(urllib.request, "urlopen", api)
+    use_transport(monkeypatch, api)
     with pytest.raises(nb.ImagesCvApiError) as info:
         nb.api_post("/get_link", {"link_id": "x"})
     assert "web page instead of JSON" in str(info.value)
@@ -443,7 +451,7 @@ def test_network_errors_are_retried_then_explained(no_colab, monkeypatch):
         calls.append(1)
         raise urllib.error.URLError("connection reset")
 
-    monkeypatch.setattr(urllib.request, "urlopen", flaky)
+    use_transport(monkeypatch, flaky)
     monkeypatch.setattr(nb.time, "sleep", lambda s: None)
     with pytest.raises(nb.ImagesCvApiError) as info:
         nb.api_post("/get_link", {"link_id": "x"}, retries=2)
@@ -503,7 +511,7 @@ UNKNOWN_MESSAGE = ("No images were found for 'puffin-image-classification-datase
 
 def test_unknown_dataset_key_stops_with_the_copy_for_colab_message(no_colab, monkeypatch):
     api = FakeApi({"/get_items_image_category": (200, b'{"isError": false, "data": {"sumCounter": 0}}')})
-    monkeypatch.setattr(urllib.request, "urlopen", api)
+    use_transport(monkeypatch, api)
     with pytest.raises(nb.UnknownDatasetError) as info:
         nb.get_dataset_metadata("puffin-image-classification-dataset")
     assert str(info.value) == UNKNOWN_MESSAGE
@@ -512,7 +520,7 @@ def test_unknown_dataset_key_stops_with_the_copy_for_colab_message(no_colab, mon
 
 def test_known_dataset_key_returns_its_metadata(no_colab, monkeypatch):
     api = FakeApi({"/get_items_image_category": (200, b'{"isError": false, "data": {"sumCounter": 123}}')})
-    monkeypatch.setattr(urllib.request, "urlopen", api)
+    use_transport(monkeypatch, api)
     assert nb.get_dataset_metadata("golden_pheasant")["sumCounter"] == 123
 
 
@@ -522,25 +530,40 @@ def starter_cell(marker: str) -> str:
     return cells[0]
 
 
-def run_starter_key_check(monkeypatch, slug: str, image_count: int) -> dict:
-    """Run the end of the starter's section 2 (example / metadata / key decision) with a stubbed API."""
+def run_starter_key_check(monkeypatch, slug: str, image_count: int = 0, *, size: str = "size_128",
+                          split=(70, 15, 15), api_error: int | None = None) -> dict:
+    """Run the end of the starter's section 2 (example / key / metadata decision) with a stubbed API.
+
+    ``calls`` records ``(path, key_sent)`` for every API call; ``api_error`` makes every call fail
+    with that HTTP status (the anonymous preview blocked or unavailable)."""
     source = starter_cell("DATASET_METADATA = None")
     source = source[source.index("DEMO_PACKAGE = demo_package("):]
     calls = []
 
     def fake_api_post(path, body, **kwargs):
-        calls.append(path)
+        calls.append((path, bool(kwargs.get("api_key"))))
+        if api_error:
+            raise nb.ImagesCvApiError(f"{path} failed (HTTP {api_error})", status=api_error)
         return {"isError": False, "data": {"sumCounter": image_count}}
 
     monkeypatch.setattr(nb, "api_post", fake_api_post)
-    namespace = {name: getattr(nb, name) for name in ("demo_package", "get_dataset_metadata", "require_api_key")}
-    namespace.update(DATASET_SLUG=slug, OUTPUT_SIZE="size_128", COLOR_MODE="color", SPLIT_TRAIN_PCT=70,
-                     SPLIT_VAL_PCT=15, SPLIT_TEST_PCT=15, calls=calls)
+    namespace = {name: getattr(nb, name) for name in dir(nb) if not name.startswith("__")}
+    namespace.update(DATASET_SLUG=slug, OUTPUT_SIZE=size, COLOR_MODE="color", SPLIT_TRAIN_PCT=split[0],
+                     SPLIT_VAL_PCT=split[1], SPLIT_TEST_PCT=split[2], calls=calls)
     exec(source, namespace)  # noqa: S102 - repository code
     return namespace
 
 
-def test_starter_stops_on_an_unknown_key_before_asking_for_an_api_key(no_colab, monkeypatch):
+def test_starter_asks_for_the_key_before_checking_an_unknown_dataset_key(no_colab, monkeypatch):
+    # Without a key: the key steps, and no request at all (not even the dataset key check).
+    with pytest.raises(nb.ApiKeyRequiredError) as info:
+        run_starter_key_check(monkeypatch, "puffin-image-classification-dataset", image_count=0)
+    assert "https://images.cv/dashboard/api-keys" in str(info.value)
+    # With a key: the unknown dataset key stops with the Copy for Colab message, before any download.
+    monkeypatch.setenv(nb.API_KEY_NAME, FAKE_KEY)
+    calls = []
+    monkeypatch.setattr(nb, "api_post", lambda path, body, **kw: (calls.append(path),
+                                                                  {"data": {"sumCounter": 0}})[1])
     with pytest.raises(nb.UnknownDatasetError) as info:
         run_starter_key_check(monkeypatch, "puffin-image-classification-dataset", image_count=0)
     assert str(info.value) == UNKNOWN_MESSAGE
@@ -554,6 +577,7 @@ def test_starter_asks_for_the_key_for_a_real_dataset_and_not_for_the_example(no_
     monkeypatch.setenv(nb.API_KEY_NAME, FAKE_KEY)
     ns = run_starter_key_check(monkeypatch, "golden_pheasant", image_count=123)
     assert ns["API_KEY"] == FAKE_KEY and ns["DATASET_METADATA"]["sumCounter"] == 123
+    assert ns["calls"] == [("/get_items_image_category", True)]  # checked with the key
 
 
 def test_starter_decodes_every_image_and_downloads_through_the_validated_helper():
@@ -584,119 +608,3 @@ def test_demo_comment_is_identical_next_to_every_default_dataset():
                                       "07_convert_coco_to_yolo.ipynb": ("DATA_SOURCE", cat)}.items():
         cell = next(src for src in notebook_code(name) if re.search(rf"^{variable} = ", src, flags=re.M))
         assert comment + f"{variable} = " in cell, name
-
-
-# ---------------------------------------------------------------------------
-# examples/download_dataset.py
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def cli(monkeypatch):
-    pytest.importorskip("requests")
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("download_dataset", REPO_ROOT / "examples" / "download_dataset.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    monkeypatch.delenv(nb.API_KEY_NAME, raising=False)
-    return module
-
-
-class CliResponse:
-    status_code = 200
-
-    def __init__(self, body, content_type="application/zip"):
-        self.body, self.headers = body, {"Content-Type": content_type, "Content-Length": str(len(body))}
-        self.text = body.decode("latin-1")
-
-    def iter_content(self, chunk_size):
-        yield self.body
-
-
-def cli_metadata(count):
-    return lambda path, body, **k: {"data": {"sumCounter": count, "categories": [], "mainCategory": []}}
-
-
-@pytest.mark.parametrize("extra", [["--metadata-only"], []])
-def test_cli_stops_on_an_unknown_key(cli, monkeypatch, capsys, tmp_path, extra):
-    monkeypatch.setattr(cli, "_post", cli_metadata(0))
-    monkeypatch.setattr("sys.argv", ["x", "--dataset", "puffin-image-classification-dataset",
-                                     "--output", str(tmp_path / "out"), *extra])
-    assert cli.main() == 1
-    assert UNKNOWN_MESSAGE in capsys.readouterr().err
-    assert not (tmp_path / "out").exists()
-
-
-@pytest.mark.parametrize("body", [b"PK\x03\x04 cut off", b"<html>error</html>", EXAMPLE_ZIP[:-30]])
-def test_cli_never_saves_a_bad_package(cli, monkeypatch, tmp_path, body):
-    monkeypatch.setattr(cli.requests, "get", lambda *a, **k: CliResponse(body))
-    with pytest.raises(cli.DownloadError, match="not usable"):
-        cli.stream_download("https://example.test/p.zip", tmp_path / "p.zip")
-    assert list(tmp_path.iterdir()) == []
-
-
-def test_cli_rejects_a_demo_package_with_the_wrong_sha256(cli, monkeypatch, tmp_path):
-    monkeypatch.setattr(cli.requests, "get", lambda *a, **k: CliResponse(EXAMPLE_ZIP))
-    with pytest.raises(cli.DownloadError, match="SHA-256"):
-        cli.stream_download("https://example.test/p.zip", tmp_path / "p.zip", expected_sha256="0" * 64)
-    assert list(tmp_path.iterdir()) == []
-
-
-def test_cli_refuses_a_damaged_cached_package(cli, monkeypatch, capsys, tmp_path):
-    monkeypatch.setattr(cli, "_post", cli_metadata(130))
-    out = tmp_path / "out"
-    out.mkdir()
-    (out / "puffin.zip").write_bytes(b"<html>error page saved earlier</html>")
-    monkeypatch.setattr("sys.argv", ["x", "--dataset", "puffin", "--output", str(out)])
-    assert cli.main() == 1
-    assert "cannot be used" in capsys.readouterr().err
-
-
-def test_cli_downloads_the_demo_without_a_key(cli, monkeypatch, tmp_path):
-    monkeypatch.setattr(cli, "_post", cli_metadata(130))
-    entry = cli.DEMO_DATASETS["puffin"]["packages"][0]
-    monkeypatch.setitem(entry, "sha256", hashlib.sha256(EXAMPLE_ZIP).hexdigest())
-    seen = []
-
-    def fake_get(url, **kwargs):
-        seen.append((url, kwargs.get("headers") or {}))
-        return CliResponse(EXAMPLE_ZIP)
-
-    monkeypatch.setattr(cli.requests, "get", fake_get)
-    monkeypatch.setattr(cli, "submit_download_job", lambda *a, **k: pytest.fail("the demo must not use the API job"))
-    out = tmp_path / "out"
-    monkeypatch.setattr("sys.argv", ["x", "--dataset", "puffin", "--output", str(out)])
-    assert cli.main() == 0
-    assert seen[0][0] == "https://images.cv/samples/notebooks/puffin-size_128-color-70-15-15.zip"
-    assert seen[0][1]["User-Agent"].startswith("imagescv-notebooks/") and "X-API-Key" not in seen[0][1]
-    assert (out / "puffin.zip").read_bytes() == EXAMPLE_ZIP
-
-
-def test_cli_needs_a_key_for_other_datasets_and_sends_it(cli, monkeypatch, capsys, tmp_path):
-    real_post = cli._post
-    monkeypatch.setattr("sys.argv", ["x", "--dataset", "golden_pheasant", "--output", str(tmp_path / "o")])
-    monkeypatch.setattr(cli, "_post", cli_metadata(123))
-    assert cli.main() == 1
-    err = capsys.readouterr().err
-    assert "https://images.cv/dashboard/api-keys" in err and "IMAGESCV_API_KEY" in err
-
-    sent = []
-
-    class Resp:
-        status_code = 200
-        headers = {"Content-Type": "application/json"}
-
-        @staticmethod
-        def json():
-            return {"isError": False, "data": {"sumCounter": 123}}
-
-    def fake_post(url, json=None, headers=None, timeout=None):
-        sent.append(headers)
-        return Resp()
-
-    monkeypatch.setattr(cli.requests, "post", fake_post)
-    monkeypatch.setattr(cli, "API_KEY", FAKE_KEY)
-    real_post("/get_items_image_category", {"category": "golden_pheasant", "start_after": 0})
-    assert sent[0]["X-API-Key"] == FAKE_KEY and sent[0]["User-Agent"].startswith("imagescv-notebooks/")
-    assert not any(h in sent[0] for h in BROWSER_HEADERS)

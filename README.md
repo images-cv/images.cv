@@ -16,21 +16,23 @@ datasets in code.
 
 The notebooks run on free Colab CPU runtimes. Run the example datasets for
 free without an images.cv account or API key. Download other datasets using a
-free API key. Google may require sign-in. Every notebook comes with an
-example dataset preconfigured: `puffin` in the starter, `puffin` and
-`cockatoo` in 05, the Cat sample in 02, 03 and 07. To use another dataset,
-create a free key at [images.cv/dashboard/api-keys](https://images.cv/dashboard/api-keys)
-and add it in Colab Secrets (key icon in the left sidebar) as
-`IMAGESCV_API_KEY` with Notebook access switched on; it is the same key and
-daily limit (25 downloads per account) as the imagescv Python library.
-Free Colab may allow only one active session, so close other notebooks'
-runtimes before starting another.
+free API key. Each notebook opens with its example preconfigured: `puffin` in
+the starter, `puffin` and `cockatoo` in 05, the Cat sample in 02, 03 and 07.
+The examples are free **with their fixed options** only; any other dataset,
+or an example with other options (for example `puffin` at another resolution
+or split), needs the key. No images.cv account is needed for the examples,
+but Google may ask you to sign in to run Colab.
 
-Demo dataset: runs free without a key. For any other images.cv dataset, add your free API key as `IMAGESCV_API_KEY` in Colab Secrets (get one at https://images.cv/dashboard/api-keys).
+To use another dataset, create a free key at
+[images.cv/dashboard/api-keys](https://images.cv/dashboard/api-keys) and add
+it in Colab Secrets (key icon in the left sidebar) as `IMAGESCV_API_KEY` with
+Notebook access switched on. It is the same key and daily limit (25 downloads
+per account) as the imagescv Python library. Without a key, a notebook stops
+with these steps before it sends any request. Free Colab may allow only one
+active session, so close other notebooks' runtimes before starting another.
 
-Every
-one documents its data source and license and records the exact images,
-settings and package versions it used. CI executes notebooks 02, 03, 05 and 07 on CPU
+Every notebook documents its data source and license and records the exact
+images, settings and package versions it used. CI executes notebooks 02, 03, 05 and 07 on CPU
 with network access blocked, each on a small committed fixture. The starter
 notebook needs a live dataset download, so CI only checks it statically
 (valid notebook, cleared outputs, syntax, links, badges and its copies of the
@@ -93,8 +95,9 @@ community-shared datasets (see [section 4](#4-community-platform)).
 
 - Free, searchable, labeled image datasets spanning everyday objects,
   animals, food, vehicles, and hundreds of other categories.
-- A real, working, **anonymous** download path - no account required to
-  pull a dataset (see [§5](#5-dataset-package-structure) and the notebook).
+- Free example packages that download without an account or API key, and a
+  free API key for any other catalog dataset (see
+  [§6](#6-open-a-dataset-in-colab) and [§7](#7-python-example)).
 - A growing set of community features (below) built around dataset
   discovery and reuse, not just hosting.
 
@@ -127,8 +130,9 @@ Needs an images.cv account:
 - **Sharing (uploading) a dataset** - see
   [Share a dataset](https://images.cv/submit-dataset).
 
-This repository only downloads from the anonymous catalog download API.
-Community datasets are not available through that API, so the notebooks
+This repository only downloads from the catalog download API (the fixed
+example packages, or any catalog dataset with a free API key). Community
+datasets are not available through that API, so the notebooks
 and the Python example cannot download them. See
 `docs/dataset-package-format.md` for the exact download flow and package
 contents.
@@ -166,15 +170,17 @@ license (see [§12](#12-license)) covers any dataset's contents.
 Run the example datasets for free without an images.cv account or API key.
 Download other datasets using a free API key.
 
-The starter opens with the example dataset `puffin` selected, so
-**Runtime > Run all** works right away. To explore another dataset, open its
+The starter opens with the example dataset `puffin` selected (free with its
+default options: `size_128`, color, split 70/15/15), so **Runtime > Run all**
+works right away. To explore another dataset, open its
 page on images.cv, click **Copy for Colab** to copy the dataset key, then
 **Open in Colab**. Paste the key into the notebook's `DATASET_SLUG` field,
 add your free API key (create it at
 [images.cv/dashboard/api-keys](https://images.cv/dashboard/api-keys), then
 in Colab: key icon in the left sidebar, **Add new secret**, name
 `IMAGESCV_API_KEY`, Notebook access on) and run the notebook cells in order.
-Without a key, the notebook stops before any download and shows these steps.
+Without a key, the notebook stops before it sends any request and shows these
+steps.
 
 The starter notebook downloads the chosen dataset by its key, verifies and
 safely extracts it, explores its metadata/images/class distribution, and
@@ -187,17 +193,26 @@ timing expectations, and troubleshooting.
 
 ```bash
 pip install -r requirements.txt
-# Demo dataset: runs free without a key.
+# Example dataset with its fixed options: no account, key or API request.
 python examples/download_dataset.py --dataset puffin --output ./datasets/puffin
-# Any other images.cv dataset: set your free API key (get one at https://images.cv/dashboard/api-keys).
-export IMAGESCV_API_KEY=icv_...
+# Any other dataset (or puffin with other options) needs your free API key
+# (get one at https://images.cv/dashboard/api-keys). Read it without echo so
+# it stays out of your shell history, then export it for the script:
+read -rs IMAGESCV_API_KEY && export IMAGESCV_API_KEY
 python examples/download_dataset.py --dataset golden_pheasant --output ./datasets/golden_pheasant
+# Or type it at a hidden prompt (also works on Windows):
+python examples/download_dataset.py --dataset golden_pheasant --ask-api-key
 ```
 
 See [`examples/download_dataset.py`](examples/download_dataset.py) for a
 CLI version of the same download → verify → extract → inspect flow used by
-the notebook, including `--force`, `--api-key` and `--metadata-only` (no key
-needed). For a full Python client, use the
+the notebooks, including `--force` and `--metadata-only` (no key needed).
+Downloads are cached per dataset and option set; a cached package is reused
+only after its CRC, options and bytes are checked again. `--api-key` still
+works, but a key typed on the command line can end up in your shell history
+and the process list, so the script warns; prefer the environment variable or
+`--ask-api-key`. The key is only sent to `https://api.images.cv` and never
+with the ZIP download. For a full Python client, use the
 [imagescv library](https://pypi.org/project/imagescv/) (`pip install imagescv`).
 
 ## 8. Annotation formats

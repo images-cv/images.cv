@@ -2,8 +2,6 @@
 
 ## Free examples and the API key
 
-Demo dataset: runs free without a key. For any other images.cv dataset, add your free API key as `IMAGESCV_API_KEY` in Colab Secrets (get one at https://images.cv/dashboard/api-keys).
-
 Run the example datasets for free without an images.cv account or API key.
 Download other datasets using a free API key.
 
@@ -11,8 +9,10 @@ Download other datasets using a free API key.
   its default options: `size_128`, color, 70/15/15), `puffin` and `cockatoo`
   in notebook 05 (its default options), and the Cat sample in notebooks 02,
   03 and 07. They are fixed packages on images.cv, and each download must
-  match its pinned SHA-256.
-- **Any other dataset** (or an example with other options) needs your free
+  match its pinned SHA-256. No API request is made for them: their image
+  counts come from the pinned example list.
+- **Any other dataset** (or an example with other options, for example
+  `puffin` with another size or split) needs your free
   images.cv API key, the same key and daily limit as the
   [imagescv Python library](https://pypi.org/project/imagescv/): 25 dataset
   downloads per day per account, shared by all your keys, reset at 00:00 UTC.
@@ -28,9 +28,13 @@ To add the key in Colab:
    environment variable instead.
 
 The key is read only when a dataset needs it and is never printed. If it is
-missing, the notebook stops before any download and shows these steps.
-Requests identify themselves with the notebooks' own User-Agent
-(`imagescv-notebooks/<version> (+https://github.com/images-cv/images.cv)`).
+missing, the notebook stops with these steps before it sends any request.
+With the key, it first checks that the dataset key exists ("No images were
+found for ..." otherwise), then starts the package job. The key is only sent
+to `https://api.images.cv`, API calls never follow a redirect, and the
+finished ZIP is downloaded without the key. Error messages never show the
+key or a download link. Requests identify themselves with the notebooks' own
+User-Agent (`imagescv-notebooks/<version> (+https://github.com/images-cv/images.cv)`).
 
 ## Opening it
 
@@ -162,7 +166,7 @@ for their layout and a free sample.
 | "refused this request before it reached the API" (HTTP 403) or "returned a web page instead of JSON" | The API's automated-traffic protection stopped the request | Wait a few minutes and re-run; open an issue if it keeps happening |
 | "SHA-256 mismatch" for an example package | The example file changed or arrived damaged | Re-run; if it persists, open an issue |
 | "Timed out waiting for the package to be built" | Large or first-time category taking longer than the timeout | Increase `DOWNLOAD_TIMEOUT_SECONDS` in the config cell and re-run from the Download section |
-| "No images were found for '<key>'. Use the Copy for Colab button on the dataset page to get the exact key, e.g. puffin." | `DATASET_SLUG` is not a dataset key, usually the end of the page address | Click **Copy for Colab** on the dataset page and paste exactly what it copies; the notebook stops before downloading anything |
+| "No images were found for '<key>'. Use the Copy for Colab button on the dataset page to get the exact key, e.g. puffin." | `DATASET_SLUG` is not a dataset key, usually the end of the page address | Click **Copy for Colab** on the dataset page and paste exactly what it copies; the notebook stops before downloading anything. This check runs once your API key is set; without a key you see the key steps first |
 | "Downloaded file is not a valid ZIP" | The download response was an error/HTML page, not a ZIP | Re-run; if persistent, the dataset or API may be temporarily unavailable |
 | A capability section says "does not include..." | That dataset genuinely doesn't have that annotation type today | Expected - see `dataset-package-format.md` |
 | A few images are skipped as "unreadable/corrupted" | A small number of source images failed to decode | Expected and non-fatal; the notebook continues |
