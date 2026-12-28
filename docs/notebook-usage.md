@@ -44,8 +44,8 @@ save your own copy (`File > Save a copy in Drive`).
 
 ## What to expect timing-wise
 
-- Metadata and job-submission calls occasionally take 10-25 seconds — the
-  backend runs on Cloud Functions, which can cold-start. The notebook
+- Metadata and job-submission calls occasionally take 10-25 seconds - the
+  API can be slow to respond after it has been idle. The notebook
   already sets a 45-second timeout for these; if a cell still times out,
   just re-run it.
 - Package-build time scales with how many images are in the category and
@@ -70,6 +70,12 @@ save your own copy (`File > Save a copy in Drive`).
 - Colab's default disk quota is generous for typical dataset sizes here,
   but very large or repeated downloads (especially with `FORCE_DOWNLOAD`
   enabled) can fill it. Delete `images_cv_workspace/` if you hit that.
+- Each combination of dataset slug, image size, color mode and split gets
+  its own folder under `images_cv_workspace/` (for example
+  `pug-1a2b3c4d5e6f7a8b/`, with the options recorded in `request.json`), so
+  changing an option downloads a matching package instead of reusing one
+  built with different settings. Old option folders are not deleted
+  automatically.
 
 ## Saving a copy to Drive
 
@@ -85,24 +91,25 @@ beyond what that dataset's own license allows. **Dataset licenses vary —
 review the license and attribution requirements shown for the dataset on
 its images.cv page before using or redistributing it.** The images.cv
 platform's own terms, and this repository's code license (see the
-top-level README's License status section), are separate from any
+top-level README's [License section](../README.md#12-license)), are separate from any
 individual dataset's license.
 
 ## Understanding missing annotation sections
 
-Most public datasets on images.cv today are **images-only** — no bounding
-boxes, masks, COCO, or YOLO annotations. Sections 11-14 of the notebook
-detect this automatically and print a short message instead of failing.
-This is expected, not a bug. See
-[`dataset-package-format.md`](./dataset-package-format.md) for exactly
-what's currently included vs. planned as a future enrichment format.
+The free catalog download is **images-only** - no bounding boxes, masks,
+COCO, or YOLO annotations. Sections 11-14 of the notebook detect this
+automatically and print a short message instead of failing. This is
+expected, not a bug. For some datasets, boxes and masks are sold as paid
+add-ons on the dataset page; see
+[`dataset-package-format.md` section 5](./dataset-package-format.md#5-bounding-boxes-and-segmentation-masks)
+for their layout and a free sample.
 
 ## Common errors
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | `ValueError: No dataset selected...` | `DATASET_SLUG` is still the placeholder, empty, or whitespace-only | Paste a real dataset slug from images.cv (via **Open in Colab** or the catalog) into `DATASET_SLUG` and re-run from section 1 |
-| A cell raises "returned non-JSON... Cloudflare" | The API's Cloudflare protection blocked an unusual request | Re-run the cell; if it persists, you may be on a flagged network |
+| A cell raises "returned non-JSON... challenge page" | The API's automated-traffic protection blocked an unusual request | Re-run the cell; if it persists, you may be on a flagged network |
 | "Timed out waiting for the package to be built" | Large or first-time category taking longer than the timeout | Increase `DOWNLOAD_TIMEOUT_SECONDS` in the config cell and re-run from the Download section |
 | Metadata shows 0 images | `DATASET_SLUG` doesn't match a real dataset key | Double-check the slug from the dataset's URL on images.cv |
 | "Downloaded file is not a valid ZIP" | The download response was an error/HTML page, not a ZIP | Re-run; if persistent, the dataset or API may be temporarily unavailable |

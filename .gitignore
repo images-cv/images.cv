@@ -24,3 +24,11 @@ images_cv_workspace/
 Thumbs.db
 .vscode/
 .idea/
+
+# Notebook library working output (downloads, extracted data, checkpoints)
+imagescv_nb*_work/
+.imagescv_nb_cache/
+.pytest_cache/
+
+# Local notebook test venv (CPU-only torch + ultralytics)
+.venv-nb/
