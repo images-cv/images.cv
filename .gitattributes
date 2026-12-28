@@ -1,0 +1,9 @@
+# Files that notebooks pin by SHA-256 must have the same bytes on every
+# platform, so never convert their line endings on checkout.
+notebooks/_shared/*.py text eol=lf
+notebooks/fixtures/**/*.csv text eol=lf
+notebooks/fixtures/**/*.jpg binary
+notebooks/fixtures/**/*.json text eol=lf
+notebooks/fixtures/**/*.txt text eol=lf
+notebooks/fixtures/**/*.py text eol=lf
+notebooks/fixtures/**/*.png binary

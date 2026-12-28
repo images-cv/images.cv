@@ -1,0 +1,97 @@
+{
+  "data_yaml_names": [
+    "circle",
+    "square",
+    "triangle",
+    "star"
+  ],
+  "class_map": [
+    {
+      "coco_id": 3,
+      "yolo_id": 0,
+      "name": "circle"
+    },
+    {
+      "coco_id": 7,
+      "yolo_id": 1,
+      "name": "square"
+    },
+    {
+      "coco_id": 12,
+      "yolo_id": 2,
+      "name": "triangle"
+    },
+    {
+      "coco_id": 20,
+      "yolo_id": 3,
+      "name": "star"
+    }
+  ],
+  "skipped_annotations": {
+    "106": "image_excluded",
+    "107": "crowd",
+    "201": "image_excluded",
+    "202": "image_excluded",
+    "203": "non_positive_size",
+    "204": "unknown_category_id",
+    "205": "outside_image",
+    "206": "unknown_image_id",
+    "207": "bad_bbox"
+  },
+  "clipped_annotations": [
+    105
+  ],
+  "segmentation_not_converted": {
+    "101": "polygon",
+    "103": "polygon"
+  },
+  "excluded_images": {
+    "train/crowd_004.png": "partially_labeled",
+    "val/shapes_005.png": "partially_labeled",
+    "val/only_invalid_007.png": "all_annotations_skipped"
+  },
+  "partially_labeled_images": [
+    "train/crowd_004.png",
+    "val/shapes_005.png"
+  ],
+  "negative_images": [
+    "train/empty_003.png",
+    "val/empty_006.png"
+  ],
+  "images_written": {
+    "train": 3,
+    "val": 1
+  },
+  "boxes_written": {
+    "train": 5,
+    "val": 0
+  },
+  "keep_partially_labeled": {
+    "labels": {
+      "train/crowd_004.txt": "2 0.503125 0.502083 0.500000 0.666667\n",
+      "val/shapes_005.txt": "1 0.250000 0.500000 0.250000 0.500000\n0 0.687500 0.666667 0.375000 0.333333\n"
+    },
+    "skipped_annotations": {
+      "107": "crowd",
+      "203": "non_positive_size",
+      "204": "unknown_category_id",
+      "205": "outside_image",
+      "206": "unknown_image_id",
+      "207": "bad_bbox"
+    },
+    "segmentation_not_converted": {
+      "101": "polygon",
+      "103": "polygon",
+      "106": "polygon",
+      "202": "rle"
+    },
+    "images_written": {
+      "train": 4,
+      "val": 2
+    },
+    "boxes_written": {
+      "train": 6,
+      "val": 2
+    }
+  }
+}
