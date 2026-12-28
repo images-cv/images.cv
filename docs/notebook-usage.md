@@ -16,6 +16,12 @@ Download other datasets using a free API key.
   images.cv API key, the same key and daily limit as the
   [imagescv Python library](https://pypi.org/project/imagescv/): 25 dataset
   downloads per day per account, shared by all your keys, reset at 00:00 UTC.
+- **Labels:** a catalog download has images in class folders and no
+  annotation labels, which is what the starter and notebook 05 read.
+  Notebooks 02, 03 and 07 need YOLO boxes, YOLO polygons, or COCO boxes plus
+  the matching images; label your images first, for example with the free
+  [Image annotator](https://images.cv/tools/image-annotator) (see
+  [What data each notebook needs](../README.md#notebook-library)).
 
 To add the key in Colab:
 

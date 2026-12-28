@@ -444,9 +444,10 @@ def dataset_image_count(answer) -> int:
         raise ValueError("the image count is not a number")
     try:
         number = float(count)
-    except ValueError:
+    except (ValueError, OverflowError):
         raise ValueError("the image count is not a number") from None
-    if number != number or number < 0 or number != int(number):
+    # Python's JSON reader accepts Infinity and NaN (and turns 1e999 into infinity): never int() those.
+    if not math.isfinite(number) or number < 0 or number != int(number):
         raise ValueError("the image count is not a whole number")
     return int(number)
 # --- End of copied code ---

@@ -23,13 +23,27 @@ or an example with other options (for example `puffin` at another resolution
 or split), needs the key. No images.cv account is needed for the examples,
 but Google may ask you to sign in to run Colab.
 
-To use another dataset, create a free key at
-[images.cv/dashboard/api-keys](https://images.cv/dashboard/api-keys) and add
-it in Colab Secrets (key icon in the left sidebar) as `IMAGESCV_API_KEY` with
+To download another catalog dataset (in the starter or notebook 05), create a
+free key at [images.cv/dashboard/api-keys](https://images.cv/dashboard/api-keys)
+and add it in Colab Secrets (key icon in the left sidebar) as `IMAGESCV_API_KEY` with
 Notebook access switched on. It is the same key and daily limit (25 downloads
 per account) as the imagescv Python library. Without a key, a notebook stops
 with these steps before it sends any request. Free Colab may allow only one
 active session, so close other notebooks' runtimes before starting another.
+
+**What data each notebook needs.** A normal images.cv catalog download has
+images in class folders (`data/<split>/<label>/`) and no annotation labels.
+That is what the starter and notebook 05 read. Notebooks 02, 03 and 07 need
+labels that a catalog ZIP does not contain: 02 needs YOLO box labels, 03
+needs YOLO polygon labels, and 07 needs COCO boxes plus the matching images.
+To use your own images (or a catalog download) there, label them first, for
+example with the free [Image annotator](https://images.cv/tools/image-annotator)
+on images.cv (boxes, polygons and click-to-segment AI polygons in your
+browser; it exports a ZIP with the images and YOLO or COCO labels), or
+convert existing box labels between YOLO, COCO and Pascal VOC with the free
+[Annotation converter](https://images.cv/tools/annotation-converter). For the
+Cat dataset only, boxes and masks are also available as a paid add-on:
+[images.cv/annotated-datasets/cat](https://images.cv/annotated-datasets/cat).
 
 Every notebook documents its data source and license and records the exact
 images, settings and package versions it used. CI executes notebooks 02, 03, 05 and 07 on CPU
@@ -48,15 +62,15 @@ shared helpers); it is not executed in CI.
 
 | Notebook | What it does | Runtime | Open |
 |---|---|---|---|
-| [02 Train YOLO Object Detection](notebooks/02_train_yolo_object_detection.ipynb) | Check YOLO box labels and decode every image (negatives, missing files, cut-off images), keep a supplied test split or make a deterministic split, `data.yaml`, overlays of every box, short YOLO26n training, box mAP50 and mAP50-95, predictions, checkpoint reload. Default data: the free images.cv Cat sample. | Free CPU. 138 s, training 102 s (measured on a free Colab CPU runtime, Dec 2026). | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/02_train_yolo_object_detection.ipynb) |
-| [03 Train YOLO Instance Segmentation](notebooks/03_train_yolo_instance_segmentation.ipynb) | Polygon labels checked against PNG masks and boxes, box versus mask on the same cats, touching instances kept apart, short YOLO26n-seg training, mask mAP, rendered masks, checkpoint reload. Default data: the free images.cv Cat sample. | Free CPU. 193 s, training 146 s (measured on a free Colab CPU runtime, Dec 2026). | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/03_train_yolo_instance_segmentation.ipynb) |
+| [02 Train YOLO Object Detection](notebooks/02_train_yolo_object_detection.ipynb) | Check YOLO box labels and decode every image (negatives, missing files, cut-off images), keep a supplied test split or make a deterministic split, `data.yaml`, overlays of every box, short YOLO26n training, box mAP50 and mAP50-95, predictions, checkpoint reload. Default data: the free images.cv Cat sample. Your own data: images with YOLO box labels (a catalog download has no labels; see above). | Free CPU. 138 s, training 102 s (measured on a free Colab CPU runtime, Dec 2026). | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/02_train_yolo_object_detection.ipynb) |
+| [03 Train YOLO Instance Segmentation](notebooks/03_train_yolo_instance_segmentation.ipynb) | Polygon labels checked against PNG masks and boxes, box versus mask on the same cats, touching instances kept apart, short YOLO26n-seg training, mask mAP, rendered masks, checkpoint reload. Default data: the free images.cv Cat sample. Your own data: images with YOLO polygon labels (a catalog download has no labels; see above). | Free CPU. 193 s, training 146 s (measured on a free Colab CPU runtime, Dec 2026). | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/03_train_yolo_instance_segmentation.ipynb) |
 
 ### Data preparation
 
 | Notebook | What it does | Runtime | Open |
 |---|---|---|---|
-| [05 Find Bad Images and Dataset Leakage](notebooks/05_find_bad_images_and_dataset_leakage.ipynb) | Decode check, SHA-256 exact duplicates, dHash/pHash near duplicates, train/val/test leakage, tiny, blur and exposure flags; exports a keep/review/exclude manifest and reports; never edits or deletes your original images (an optional cleaned copy goes to a separate output folder). Default data: two small images.cv bird datasets, `puffin` and `cockatoo` (example packages, no key). | Free CPU. 17 s including the download (measured on a free Colab CPU runtime, Dec 2026). | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/05_find_bad_images_and_dataset_leakage.ipynb) |
-| [07 Convert COCO to YOLO Annotations](notebooks/07_convert_coco_to_yolo.ipynb) | COCO boxes to YOLO labels and `data.yaml` with an explicit class map; keeps empty images and splits, reports every skipped or clipped annotation, checks the result against the sample's own YOLO labels and, optionally, the Ultralytics loader (skipped when Ultralytics is not installed; `ULTRALYTICS_CHECK = "install"` installs it), exports a ZIP. Default data: the free images.cv Cat sample. | Free CPU. Under 10 s including the 5.6 MB download (measured on a free Colab CPU runtime, Dec 2026). | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/07_convert_coco_to_yolo.ipynb) |
+| [05 Find Bad Images and Dataset Leakage](notebooks/05_find_bad_images_and_dataset_leakage.ipynb) | Decode check, SHA-256 exact duplicates, dHash/pHash near duplicates, train/val/test leakage, tiny, blur and exposure flags; exports a keep/review/exclude manifest and reports; never edits or deletes your original images (an optional cleaned copy goes to a separate output folder). Default data: two small images.cv bird datasets, `puffin` and `cockatoo` (example packages, no key). Your own data: images in class folders, like a catalog download. | Free CPU. 17 s including the download (measured on a free Colab CPU runtime, Dec 2026). | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/05_find_bad_images_and_dataset_leakage.ipynb) |
+| [07 Convert COCO to YOLO Annotations](notebooks/07_convert_coco_to_yolo.ipynb) | COCO boxes to YOLO labels and `data.yaml` with an explicit class map; keeps empty images and splits, reports every skipped or clipped annotation, checks the result against the sample's own YOLO labels and, optionally, the Ultralytics loader (skipped when Ultralytics is not installed; `ULTRALYTICS_CHECK = "install"` installs it), exports a ZIP. Default data: the free images.cv Cat sample. Your own data: COCO box annotations plus the matching images (a catalog download has no labels; see above). | Free CPU. Under 10 s including the 5.6 MB download (measured on a free Colab CPU runtime, Dec 2026). | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/07_convert_coco_to_yolo.ipynb) |
 
 ### How the notebooks are built
 
@@ -226,6 +240,10 @@ with the ZIP download. For a full Python client, use the
   with a free 50-photo Cat sample. Notebooks 02, 03 and 07 read that sample
   by default, and the starter notebook shows these annotations when a
   package includes them.
+- **Your own labels:** the free
+  [Image annotator](https://images.cv/tools/image-annotator) exports YOLO
+  boxes, YOLO polygons or COCO together with the images, the input notebooks
+  02, 03 and 07 need (see [Notebook library](#notebook-library)).
 
 ## 9. Contributing
 

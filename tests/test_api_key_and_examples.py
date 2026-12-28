@@ -598,9 +598,10 @@ def test_no_stray_path_output_after_the_checkpoint_export(name):
 def test_demo_comment_is_identical_next_to_every_default_dataset():
     keyed = ("# Demo dataset: runs free without a key. For any other images.cv dataset, add your free API key\n"
              "# as IMAGESCV_API_KEY in Colab Secrets (get one at https://images.cv/dashboard/api-keys).\n")
-    # 02, 03 and 07 only use the free Cat sample (no keyed download of their own): they point to the starter
-    cat = ("# Demo dataset: the free Cat sample runs without a key. For other images.cv datasets, download them\n"
-           "# with the starter notebook and your free API key (https://images.cv/dashboard/api-keys).\n")
+    # 02, 03 and 07 only use the free Cat sample (no keyed download of their own) and need labels, which a
+    # catalog download does not have: they point to a labeling tool
+    cat = ("# Demo dataset: the free Cat sample runs without a key. Your own data needs labels: an images.cv\n"
+           "# catalog download has images only. Label them free at https://images.cv/tools/image-annotator\n")
     for name, (variable, comment) in {"images_cv_starter.ipynb": ("DATASET_SLUG", keyed),
                                       "02_train_yolo_object_detection.ipynb": ("DATA_SOURCE", cat),
                                       "03_train_yolo_instance_segmentation.ipynb": ("DATA_SOURCE", cat),

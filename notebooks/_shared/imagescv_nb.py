@@ -30,7 +30,9 @@ Contents:
 * Credentials: the API key is only sent to ``https://api.images.cv``, API
   calls never follow a redirect, the package ZIP download never carries the
   key, and every error message goes through ``redact_secrets`` (the key,
-  key-like tokens and the query string of any URL are removed).
+  key-like tokens and the query string of any URL are removed). Errors
+  that could involve a link or the key are raised without the original
+  exception chained to them, so a full traceback shows only the redacted text.
 * Split validation: whole-number train/val percentages within the same
   bounds as the images.cv download form, and deterministic hash-ordered
   stratified splitting for data that has no split folders.
@@ -455,8 +457,10 @@ def download_file(url: str, dest, expected_sha256: str | None = None, *, timeout
     part = dest.with_name(dest.name + ".part")
     label = redact_secrets(label or url)
     retry = "Check that this runtime has internet access, wait a minute, then run the cell again."
-    request = urllib.request.Request(url, headers={"User-Agent": user_agent})
+    # Every error below is raised "from None": the original exception (and its traceback, which a
+    # notebook shows in full) can carry the signed link, so only the redacted message is kept.
     try:
+        request = urllib.request.Request(url, headers={"User-Agent": user_agent})
         with urllib.request.urlopen(request, timeout=timeout) as resp, open(part, "wb") as fh:
             total = int(resp.headers.get("Content-Length") or 0)
             done, next_report = 0, 0.25
@@ -474,14 +478,14 @@ def download_file(url: str, dest, expected_sha256: str | None = None, *, timeout
     except urllib.error.HTTPError as exc:
         part.unlink(missing_ok=True)
         raise RuntimeError(f"Could not download {label}: the server answered HTTP {exc.code} "
-                           f"({exc.reason}). {retry}") from exc
+                           f"({redact_secrets(exc.reason, limit=200)}). {retry}") from None
     except http.client.IncompleteRead as exc:
         part.unlink(missing_ok=True)
         raise RuntimeError(f"Could not download {label}: the download was interrupted (incomplete, "
-                           f"{exc.expected} byte(s) missing). {retry}") from exc
-    except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
+                           f"{exc.expected} byte(s) missing). {retry}") from None
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
         part.unlink(missing_ok=True)
-        raise RuntimeError(f"Could not download {label}: {redact_secrets(exc, limit=300)}. {retry}") from exc
+        raise RuntimeError(f"Could not download {label}: {redact_secrets(exc, limit=300)}. {retry}") from None
     try:
         if expected_sha256:
             verify_sha256(part, expected_sha256, what=label)
@@ -525,7 +529,7 @@ def download_zip(url: str, dest, expected_sha256: str | None = None, *, attempts
         f"Last problem: {redact_secrets(last)} "
         f"Nothing was saved, so the next run starts clean: wait a minute and run the cell again."
         + (f" {help_hint}" if help_hint else "")
-    ) from last
+    ) from None  # the redacted text of the last problem is in the message; its chain could hold the link
 
 
 def cached_zip(url: str, dest, expected_sha256: str | None = None, *, attempts: int = 2,
@@ -839,6 +843,7 @@ def api_post(path: str, body: dict, *, api_key: str | None = None, timeout: int 
     not followed. Network failures are retried ``retries`` times; an HTTP error is not retried
     and raises ``ImagesCvApiError`` with ``api_error_message``. Every message is redacted.
     """
+    import http.client
     import urllib.error
     import urllib.request
 
@@ -867,7 +872,7 @@ def api_post(path: str, body: dict, *, api_key: str | None = None, timeout: int 
             message = api_error_message(path, exc.code, error_body, headers.get("Content-Type", ""),
                                         retry_after=headers.get("Retry-After"))
             raise ImagesCvApiError(redact_secrets(message, secrets), status=exc.code) from None
-        except OSError as exc:
+        except (OSError, http.client.HTTPException, ValueError) as exc:
             if attempt == retries:
                 raise ImagesCvApiError(f"Network error calling {path}: {redact_secrets(exc, secrets, limit=300)}. "
                                        f"Check that this runtime has internet access, then run the cell "
@@ -914,9 +919,10 @@ def dataset_image_count(answer) -> int:
         raise ValueError("the image count is not a number")
     try:
         number = float(count)
-    except ValueError:
+    except (ValueError, OverflowError):
         raise ValueError("the image count is not a number") from None
-    if number != number or number < 0 or number != int(number):
+    # Python's JSON reader accepts Infinity and NaN (and turns 1e999 into infinity): never int() those.
+    if not math.isfinite(number) or number < 0 or number != int(number):
         raise ValueError("the image count is not a whole number")
     return int(number)
 

@@ -55,9 +55,10 @@ EXAMPLE_CONSTANT_COPIES = ["NOTEBOOK_USER_AGENT", "API_BASE_URL", "API_KEYS_URL"
 # The same two comment lines sit next to every notebook's default (demo) data setting.
 DEMO_COMMENT = ("# Demo dataset: runs free without a key. For any other images.cv dataset, add your free API key\n"
                 "# as IMAGESCV_API_KEY in Colab Secrets (get one at https://images.cv/dashboard/api-keys).\n")
-# Notebooks whose only images.cv data is the free Cat sample (no keyed download path of their own)
-CAT_DEMO_COMMENT = ("# Demo dataset: the free Cat sample runs without a key. For other images.cv datasets, download them\n"
-                    "# with the starter notebook and your free API key (https://images.cv/dashboard/api-keys).\n")
+# Notebooks whose only images.cv data is the free Cat sample (no keyed download path of their own; they need
+# labels, which a catalog download does not have)
+CAT_DEMO_COMMENT = ("# Demo dataset: the free Cat sample runs without a key. Your own data needs labels: an images.cv\n"
+                    "# catalog download has images only. Label them free at https://images.cv/tools/image-annotator\n")
 CAT_SAMPLE_NOTEBOOKS = {"02_train_yolo_object_detection.ipynb", "03_train_yolo_instance_segmentation.ipynb",
                         "07_convert_coco_to_yolo.ipynb"}
 DEMO_DEFAULTS = {"images_cv_starter.ipynb": "DATASET_SLUG", "02_train_yolo_object_detection.ipynb": "DATA_SOURCE",
