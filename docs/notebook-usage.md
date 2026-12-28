@@ -87,7 +87,7 @@ install. Google may require you to sign in to run it; saving your own copy
 
 - Measured on a free Colab CPU runtime, Dec 2026: the starter with the
   example `puffin` under 1 minute, 02 138 s (training 102 s), 03 193 s
-  (training 146 s), 05 17 s, 07 3 s.
+  (training 146 s), 05 17 s, 07 under 10 s (3 to 6 s).
 
 - Metadata and job-submission calls occasionally take 10-25 seconds - the
   API can be slow to respond after it has been idle. The notebook
