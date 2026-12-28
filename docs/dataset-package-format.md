@@ -42,8 +42,11 @@ file. See `docs/notebook-usage.md` for the exact symptom.
 
 ## 2. Dataset identifiers ("slugs")
 
-A dataset is identified by its category **key**, e.g. `"pug"`,
-`"golden_pheasant"`. Keys are opaque lowercase, underscore-separated
+A dataset is identified by its category **key**, e.g. `"puffin"`,
+`"golden_pheasant"`. On the website, **Copy for Colab** on a dataset page
+copies its key. The key is not always the end of the page URL: the page
+`https://images.cv/dataset/golden-pheasant-image-classification-dataset`
+has the key `golden_pheasant`. Keys are opaque lowercase, underscore-separated
 strings - there is no formally documented pattern, treat them as arbitrary
 strings. You can discover keys via `POST /search_datasets` with
 `{"q": "<query>", "minImages": -1}`, which returns
@@ -113,9 +116,11 @@ Notes:
 `normalization.mean`/`std` are `[0.449]`/`[0.226]` (single channel) when
 `image_color_mode` is `"gray"`.
 
-There is **no checksum field anywhere** in this response or the download
-job. The notebook and CLI example explicitly say "checksum verification
-unavailable" rather than claiming the archive was verified.
+The API does not return an independent expected checksum (there is no
+checksum field in this response or the download job). We check the ZIP
+structure and CRC during extraction and validate the package metadata, and
+the notebook and CLI example say so rather than claiming the archive was
+verified against a published checksum.
 
 ## 4. Required vs. optional files
 

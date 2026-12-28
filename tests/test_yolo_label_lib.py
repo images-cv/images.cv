@@ -101,7 +101,7 @@ def test_box_conversions_round_trip(lib):
     assert lib["xyxy_to_yolo_box"](xyxy, 500, 345) == pytest.approx((0.638, 0.55942, 0.38, 0.881159))
 
 
-def test_polygon_area_bbox_and_rasterisation(lib):
+def test_polygon_area_bbox_and_rasterization(lib):
     square = [(10, 20), (50, 20), (50, 60), (10, 60)]
     assert lib["polygon_area"](square) == 1600
     assert lib["polygon_area"]([(0, 0), (4, 0), (0, 3)]) == 6

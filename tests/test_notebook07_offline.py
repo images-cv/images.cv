@@ -156,7 +156,7 @@ def test_roundtrip_random_boxes(lib):
         vals = [float(v) for v in row.split()[1:]]
         rebuilt = lib["yolo_to_box_px"](*vals, W, H)
         err = max(abs(a - b) for a, b in zip(rebuilt, r["box_px"]))
-        # 6 decimals: centre and size each off by <= 5e-7, so an edge by <= 1e-6 x side
+        # 6 decimals: center and size each off by <= 5e-7, so an edge by <= 1e-6 x side
         assert err <= 1e-6 * max(W, H) + 1e-9
         worst = max(worst, err)
     assert worst < 0.005
@@ -558,3 +558,59 @@ def test_notebook07_fixture_ultralytics_load(tmp_path, monkeypatch):
     report = json.loads((tmp_path / "work/outputs/yolo_dataset/conversion_report.json").read_text(encoding="utf-8"))
     assert report["checks"]["ultralytics"]["splits"] == {
         "train": {"images": 3, "boxes": 5, "backgrounds": 1}, "val": {"images": 1, "boxes": 0, "backgrounds": 1}}
+
+
+INSTALL_MOCK = textwrap.dedent('''
+    # Injected by tests/test_notebook07_offline.py: pretend ultralytics is missing until the notebook runs
+    # "pip install"; the pip call itself is recorded instead of executed (no install in the test venv).
+    import importlib.util as _ilu
+    import subprocess as _sp
+
+    _real_find_spec, _real_run = _ilu.find_spec, _sp.run
+    PIP_CALLS = []
+
+
+    def _find_spec(name, *args, **kwargs):
+        if name == "ultralytics" and not PIP_CALLS:
+            return None
+        return _real_find_spec(name, *args, **kwargs)
+
+
+    def _run(cmd, *args, **kwargs):
+        if isinstance(cmd, (list, tuple)) and list(cmd[1:4]) == ["-m", "pip", "install"]:
+            PIP_CALLS.append(list(cmd[1:]))
+            return _sp.CompletedProcess(cmd, 0)
+        return _real_run(cmd, *args, **kwargs)
+
+
+    _ilu.find_spec, _sp.run = _find_spec, _run
+''')
+
+
+def test_notebook07_ultralytics_check_install_path(tmp_path, monkeypatch):
+    """ULTRALYTICS_CHECK = "install" in a runtime without ultralytics: the notebook pip-installs the
+    tested version, then runs the loader check. The pip call is mocked (recorded, not executed); the
+    already-installed ultralytics plays the freshly installed one. Skipped without ultralytics."""
+    pytest.importorskip("ultralytics")
+    nbclient = pytest.importorskip("nbclient")
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "-1")
+    monkeypatch.setenv("IMAGESCV_NB_REPO_ROOT", str(REPO_ROOT))
+    monkeypatch.chdir(tmp_path)
+    nb = nbformat.read(NOTEBOOK, as_version=4)
+    index = next(i for i, c in enumerate(nb.cells) if "parameters" in c.metadata.get("tags", []))
+    params = {"DATA_SOURCE": "fixture", "WORK_DIR": str(tmp_path / "work"), "ULTRALYTICS_CHECK": "install"}
+    injected = nbformat.v4.new_code_cell("\n".join(f"{k} = {v!r}" for k, v in params.items()) + "\n" + INSTALL_MOCK)
+    nb.cells.insert(index + 1, injected)
+    nb.cells.append(nbformat.v4.new_code_cell('print("PIP_CALLS:", PIP_CALLS)'))
+    client = nbclient.NotebookClient(nb, timeout=300, kernel_name="python3",
+                                     resources={"metadata": {"path": str(tmp_path)}})
+    client.execute()
+    stdout = "".join(o.get("text", "") for c in nb.cells for o in c.get("outputs", [])
+                     if o.get("output_type") == "stream")
+    version = next(line for line in nb.cells[index + 2].source.splitlines() if line.startswith("ULTRALYTICS_VERSION"))
+    pinned = version.split('"')[1]
+    assert f"Installing ultralytics=={pinned} into this runtime" in stdout
+    assert f"PIP_CALLS: [['-m', 'pip', 'install', '-q', 'ultralytics=={pinned}']]" in stdout
+    assert "Ultralytics dataset-load check OK" in stdout
+    report = json.loads((tmp_path / "work/outputs/yolo_dataset/conversion_report.json").read_text(encoding="utf-8"))
+    assert report["checks"]["ultralytics"]["status"] == "ran"

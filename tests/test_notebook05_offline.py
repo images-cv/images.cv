@@ -569,3 +569,60 @@ def test_notebook05_rejects_unsafe_zip_without_writing_outside(offline_env):
     assert "UnsafeArchiveError" in str(info.value) and "parent-directory" in str(info.value)
     assert not list(offline_env.rglob("escaped.txt"))
     assert not (work / "user_data" / "00_evil" / "data").exists(), "nothing may be extracted from a rejected ZIP"
+
+
+def run_notebook_with_fake_api(workdir: Path, params: dict, image_count: int):
+    """Like run_notebook, but the helper's API calls answer from a stub (the network stays blocked)."""
+    import nbclient
+
+    nb = nbformat.read(NOTEBOOK, as_version=4)
+    index = next(i for i, c in enumerate(nb.cells) if "parameters" in c.metadata.get("tags", []))
+    lines = ["# Injected by tests/test_notebook05_offline.py"] + [f"{k} = {v!r}" for k, v in params.items()]
+    nb.cells.insert(index + 1, nbformat.v4.new_code_cell("\n".join(lines)))
+    helper_cell = next(i for i, c in enumerate(nb.cells) if "_spec.loader.exec_module(nbh)" in c.source)
+    stub = ("API_CALLS = []\n"
+            "def _fake_api_post(path, body, **kwargs):\n"
+            "    API_CALLS.append((path, bool(kwargs.get('api_key'))))\n"
+            f"    return {{'isError': False, 'data': {{'sumCounter': {image_count}}}}}\n"
+            "nbh.api_post = _fake_api_post\n")
+    nb.cells.insert(helper_cell + 1, nbformat.v4.new_code_cell(stub))
+    run_dir = workdir / "run"
+    run_dir.mkdir(exist_ok=True)
+    client = nbclient.NotebookClient(nb, timeout=TIMEOUT_PER_CELL, kernel_name="python3",
+                                     resources={"metadata": {"path": str(run_dir)}})
+    client.execute()
+
+
+def test_notebook05_unknown_dataset_key_stops_before_any_download(offline_env, monkeypatch):
+    """The end of a page address is not a key: images.cv has 0 images for it. Stop, download nothing."""
+    import nbclient
+
+    monkeypatch.delenv("IMAGESCV_API_KEY", raising=False)
+    work = offline_env / "work"
+    with pytest.raises(nbclient.exceptions.CellExecutionError) as info:
+        run_notebook_with_fake_api(offline_env, {"DATA_SOURCE": "imagescv",
+                                                 "DATASET_SLUGS": ["puffin-image-classification-dataset"],
+                                                 "WORK_DIR": str(work)}, image_count=0)
+    message = str(info.value)
+    assert "UnknownDatasetError" in message
+    assert ("No images were found for 'puffin-image-classification-dataset'. Use the Copy for Colab button "
+            "on the dataset page to get the exact key, e.g. puffin.") in message
+    assert "ApiKeyRequiredError" not in message  # the wrong key is reported before the key is asked for
+    assert not (work / "downloads").exists()
+
+
+def test_notebook05_other_dataset_without_key_stops_before_any_download(offline_env, monkeypatch):
+    """A real slug that is not an example and no API key: the key message, nothing downloaded."""
+    import nbclient
+
+    monkeypatch.delenv("IMAGESCV_API_KEY", raising=False)
+    work = offline_env / "work"
+    with pytest.raises(nbclient.exceptions.CellExecutionError) as info:
+        run_notebook_with_fake_api(offline_env, {"DATA_SOURCE": "imagescv",
+                                                 "DATASET_SLUGS": ["puffin", "golden_pheasant"],
+                                                 "WORK_DIR": str(work)}, image_count=123)
+    message = str(info.value)
+    assert "ApiKeyRequiredError" in message
+    assert "'golden_pheasant' is not one of the example datasets" in message
+    assert "https://images.cv/dashboard/api-keys" in message and "IMAGESCV_API_KEY" in message
+    assert not (work / "downloads").exists()

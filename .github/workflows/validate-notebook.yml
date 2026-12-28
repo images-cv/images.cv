@@ -3,7 +3,8 @@ name: Validate notebooks and docs
 # Never downloads a dataset and never depends on the images.cv API, Hugging
 # Face, a GPU or any paid service. Two jobs:
 #   static: notebook validity, cleared outputs, syntax, secret scan, links,
-#           Colab badges, SHA-256 pins, fixture manifests (tools/validate_repo.py)
+#           Colab badges, SHA-256 pins and the pinned helper commit, fixture
+#           manifests (tools/validate_repo.py)
 #   tests:  helper and notebook unit tests plus bounded offline CPU
 #           executions of notebooks 02, 03, 05 and 07 on their small
 #           test fixtures (network blocked inside the kernel, random YOLO
@@ -52,6 +53,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # Full history: the validator checks that HELPER_REF (a commit SHA) has the pinned files.
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -77,6 +80,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # Full history: the validator checks that HELPER_REF (a commit SHA) has the pinned files.
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:

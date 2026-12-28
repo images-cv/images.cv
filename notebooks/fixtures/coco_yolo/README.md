@@ -6,7 +6,7 @@ Data used by [notebook 07](../../07_convert_coco_to_yolo.ipynb) when
 ## What it is
 
 **Generated test fixture.** Seven small PNG images drawn by
-[`build_fixture.py`](build_fixture.py): gray backgrounds with coloured
+[`build_fixture.py`](build_fixture.py): gray backgrounds with colored
 circles, squares and triangles placed at exactly known pixel boxes. They are
 not real photos, not images.cv data and not output of any annotation tool.
 They contain no third-party content.

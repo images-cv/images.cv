@@ -4,7 +4,8 @@
 Checks every notebook under notebooks/ (nbformat validity, cleared outputs,
 Python syntax), scans tracked text files for credentials and signed URLs,
 verifies README/docs local links and Colab badge paths, the SHA-256 pins in
-notebooks, the starter's verbatim helper copies, the fixture manifests and the
+notebooks (and that HELPER_REF is a full commit SHA whose files match those
+pins), the starter's verbatim helper copies, the fixture manifests and the
 root MIT LICENSE file. Checks that belong to one notebook or fixture (for
 example notebook 01 and its TrashNet split list) run only when those files are
 present, so the repository validates with or without them.
@@ -31,10 +32,35 @@ HELPER = NOTEBOOK_DIR / "_shared" / "imagescv_nb.py"
 STARTER = NOTEBOOK_DIR / "images_cv_starter.ipynb"
 STARTER_COPIES = ["UnsafeArchiveError", "zip_member_name_problem", "safe_extract_zip",
                   "safe_path_component", "download_cache_key", "check_package_meta",
-                  "validate_split_percentages"]
+                  "validate_split_percentages",
+                  "sha256_file", "verify_sha256", "InvalidArchiveError", "zip_archive_problem",
+                  "download_file", "download_zip", "cached_zip",
+                  "ApiKeyRequiredError", "UnknownDatasetError", "get_dataset_metadata", "ImagesCvApiError", "demo_options_text", "demo_package",
+                  "read_api_key", "api_key_help", "require_api_key", "api_headers",
+                  "api_error_message", "api_post", "request_package_url", "get_dataset_zip"]
+# Module-level constants the starter copies too (the example-dataset list, the User-Agent, ...).
+STARTER_CONSTANT_COPIES = ["NOTEBOOK_USER_AGENT", "_HTML_STARTS", "API_BASE_URL", "API_KEY_NAME",
+                           "API_KEYS_URL", "DAILY_DOWNLOADS_PER_USER", "FREE_USE_SENTENCE",
+                           "DEMO_BASE_URL", "DEMO_BASE_URL_ENV", "DEMO_DATASETS", "UNKNOWN_KEY_MESSAGE"]
+EXAMPLE_SCRIPT = REPO / "examples" / "download_dataset.py"
+EXAMPLE_CONSTANT_COPIES = ["DEMO_BASE_URL", "DEMO_DATASETS", "UNKNOWN_KEY_MESSAGE"]
+# The same two comment lines sit next to every notebook's default (demo) data setting.
+DEMO_COMMENT = ("# Demo dataset: runs free without a key. For any other images.cv dataset, add your free API key\n"
+                "# as IMAGESCV_API_KEY in Colab Secrets (get one at https://images.cv/dashboard/api-keys).\n")
+# Notebooks whose only images.cv data is the free Cat sample (no keyed download path of their own)
+CAT_DEMO_COMMENT = ("# Demo dataset: the free Cat sample runs without a key. For other images.cv datasets, download them\n"
+                    "# with the starter notebook and your free API key (https://images.cv/dashboard/api-keys).\n")
+CAT_SAMPLE_NOTEBOOKS = {"02_train_yolo_object_detection.ipynb", "03_train_yolo_instance_segmentation.ipynb",
+                        "07_convert_coco_to_yolo.ipynb"}
+DEMO_DEFAULTS = {"images_cv_starter.ipynb": "DATASET_SLUG", "02_train_yolo_object_detection.ipynb": "DATA_SOURCE",
+                 "03_train_yolo_instance_segmentation.ipynb": "DATA_SOURCE",
+                 "05_find_bad_images_and_dataset_leakage.ipynb": "DATASET_SLUGS",
+                 "07_convert_coco_to_yolo.ipynb": "DATA_SOURCE"}
+BROWSER_HEADER_RE = re.compile(r"Mozilla/5\.0|[\"']Origin[\"']\s*:|[\"']Referer[\"']\s*:")
 ALLOWED_BADGE_REFS = {"main", "feature/notebook-library"}
 TRASHNET_DUPLICATES = {"glass115", "metal91", "glass176", "plastic152", "glass389", "plastic332"}
 SPLITS = {"train", "val", "test", "holdout"}
+COMMIT_SHA_RE = re.compile(r"[0-9a-f]{40}")
 COLAB_RE = re.compile(
     r"https://colab\.research\.google\.com/github/images-cv/images\.cv/blob/([^)\s\"']+?)/(notebooks/[^)\s\"']+\.ipynb)")
 
@@ -167,15 +193,79 @@ def check_markdown_links() -> None:
                 fail(f"{rel(md)}: links to missing local file {target}")
 
 
+def git_blob(ref: str, repo_path: str) -> bytes | None:
+    """Bytes of ``repo_path`` at commit ``ref``, or None when git or the commit is not available."""
+    try:
+        return subprocess.run(["git", "-C", str(REPO), "show", f"{ref}:{repo_path}"],
+                              capture_output=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def commit_available(ref: str) -> bool:
+    try:
+        subprocess.run(["git", "-C", str(REPO), "cat-file", "-e", f"{ref}^{{commit}}"],
+                       capture_output=True, check=True)
+        return True
+    except (OSError, subprocess.CalledProcessError):
+        return False
+
+
+def blob_sha(data: bytes) -> str:
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def is_tracked(path: Path) -> bool:
+    try:
+        subprocess.run(["git", "-C", str(REPO), "ls-files", "--error-unmatch", rel(path)],
+                       capture_output=True, check=True)
+        return True
+    except subprocess.CalledProcessError:
+        return False
+    except OSError:
+        return True  # without git, check everything
+
+
+def check_pins_at_ref(where: str, ref: str, pins: dict[str, str], tracked: bool = True) -> None:
+    """Every file a notebook fetches at HELPER_REF must exist there with its pinned SHA-256.
+
+    ``pins`` maps repo paths to SHA-256. A pinned fixture manifest also pins every file it lists.
+    A notebook that is not committed yet only gets warnings: its files may not be committed either.
+    """
+    report = fail if tracked else warnings.append
+    if not commit_available(ref):
+        warnings.append(f"{where}: HELPER_REF {ref[:12]} is not in this clone (shallow checkout?); "
+                        f"could not check that its files match the pins")
+        return
+    for repo_path, digest in pins.items():
+        data = git_blob(ref, repo_path)
+        if data is None:
+            report(f"{where}: {repo_path} does not exist at HELPER_REF {ref[:12]}")
+            continue
+        if blob_sha(data) != digest:
+            report(f"{where}: {repo_path} at HELPER_REF {ref[:12]} does not match its pinned SHA-256; "
+                 f"pin the notebook to a commit that has this version of the file")
+            continue
+        if repo_path.endswith("manifest.csv"):
+            base = repo_path.rsplit("/", 1)[0]
+            for row in csv.DictReader(data.decode("utf-8").splitlines()):
+                listed = git_blob(ref, f"{base}/{row['path']}")
+                if listed is None or hashlib.sha256(listed).hexdigest() != row["sha256"]:
+                    report(f"{where}: {base}/{row['path']} at HELPER_REF {ref[:12]} is missing or differs "
+                         f"from its manifest")
+
+
 def check_pins(loaded: dict) -> None:
     refs = {}
     for path, nb in loaded.items():
         source = "\n".join(c.source for c in nb.cells if c.cell_type == "code")
         shas = dict(re.findall(r'^(\w+)_SHA256 = "([0-9a-f]{64})"', source, flags=re.M))
         paths = dict(re.findall(r'^(\w+)_PATH = "([^"]+)"', source, flags=re.M))
+        pinned = {}
         for name, digest in shas.items():
             if name not in paths:
                 continue  # a *_SHA256 without a *_PATH pins a remote archive, not a repo file
+            pinned[paths[name]] = digest
             target = REPO / paths[name]
             if not target.is_file():
                 fail(f"{rel(path)}: {name}_PATH points at missing file {paths[name]}")
@@ -185,7 +275,13 @@ def check_pins(loaded: dict) -> None:
         ref = re.search(r'^HELPER_REF = "([^"]+)"', source, flags=re.M)
         if ref:
             refs[rel(path)] = ref.group(1)
-            check_badge_ref(f"{rel(path)} HELPER_REF", ref.group(1))
+            if not COMMIT_SHA_RE.fullmatch(ref.group(1)):
+                fail(f"{rel(path)}: HELPER_REF must be a full 40-character commit SHA (an immutable ref), "
+                     f"got {ref.group(1)!r}; see docs/helper-pinning.md")
+            else:
+                check_pins_at_ref(rel(path), ref.group(1), pinned, tracked=is_tracked(path))
+        elif "HELPER_SHA256" in shas:
+            fail(f"{rel(path)}: pins HELPER_SHA256 but has no HELPER_REF")
     if len(set(refs.values())) > 1:
         fail(f"notebooks pin different HELPER_REF values: {refs}")
 
@@ -208,6 +304,65 @@ def check_starter_copies(loaded: dict) -> None:
             fail(f"starter notebook no longer defines {name} (copied from imagescv_nb.py)")
         elif starter_defs[name] != helper_defs.get(name):
             fail(f"starter notebook's copy of {name} differs from notebooks/_shared/imagescv_nb.py")
+
+    def constants(body) -> dict:
+        found = {}
+        for node in body:
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                found[node.targets[0].id] = ast.dump(node.value)
+        return found
+
+    helper_consts = constants(ast.parse(HELPER.read_text(encoding="utf-8")).body)
+    starter_consts = {}
+    for cell in nb.cells:
+        if cell.cell_type == "code":
+            starter_consts.update(constants(ast.parse(code_without_magics(cell.source)).body))
+    for name in STARTER_CONSTANT_COPIES:
+        if name not in helper_consts:
+            fail(f"imagescv_nb.py no longer defines {name}")
+        elif starter_consts.get(name) != helper_consts[name]:
+            fail(f"starter notebook's copy of {name} differs from notebooks/_shared/imagescv_nb.py")
+    if EXAMPLE_SCRIPT.is_file():
+        example_consts = constants(ast.parse(EXAMPLE_SCRIPT.read_text(encoding="utf-8")).body)
+        for name in EXAMPLE_CONSTANT_COPIES:
+            if example_consts.get(name) != helper_consts.get(name):
+                fail(f"{rel(EXAMPLE_SCRIPT)}: its copy of {name} differs from notebooks/_shared/imagescv_nb.py")
+    version = re.search(r'^__version__ = "([^"]+)"', HELPER.read_text(encoding="utf-8"), flags=re.M)
+    agent = re.search(r'^NOTEBOOK_USER_AGENT = "imagescv-notebooks/([^ "]+) ', HELPER.read_text(encoding="utf-8"),
+                      flags=re.M)
+    if not version or not agent or version.group(1) != agent.group(1):
+        fail("NOTEBOOK_USER_AGENT in imagescv_nb.py must carry the helper's __version__")
+
+
+def check_demo_comments(loaded: dict) -> None:
+    """Each notebook's default (demo) data setting carries the shared demo comment right above it."""
+    for name, variable in DEMO_DEFAULTS.items():
+        nb = loaded.get(NOTEBOOK_DIR / name)
+        if nb is None:
+            continue
+        sources = [c.source for c in nb.cells if c.cell_type == "code"
+                   and re.search(rf"^{variable} = .*@param", c.source, flags=re.M)]
+        if len(sources) != 1:
+            fail(f"notebooks/{name}: expected one form field {variable}, found {len(sources)}")
+            continue
+        start = re.search(rf"^{variable} = ", sources[0], flags=re.M).start()
+        expected = CAT_DEMO_COMMENT if name in CAT_SAMPLE_NOTEBOOKS else DEMO_COMMENT
+        if not sources[0][:start].endswith(expected):
+            fail(f"notebooks/{name}: the demo comment (DEMO_COMMENT in tools/validate_repo.py) must sit "
+                 f"directly above {variable}")
+
+
+def check_no_browser_headers(loaded: dict) -> None:
+    """Notebook traffic identifies itself honestly: no browser User-Agent, Origin or Referer."""
+    sources = {rel(path): "\n".join(c.source for c in nb.cells if c.cell_type == "code")
+               for path, nb in loaded.items()}
+    for extra in (HELPER, REPO / "examples" / "download_dataset.py"):
+        if extra.is_file():
+            sources[rel(extra)] = extra.read_text(encoding="utf-8")
+    for where, text in sources.items():
+        if BROWSER_HEADER_RE.search(text):
+            fail(f"{where}: sends browser-like headers (Mozilla User-Agent, Origin or Referer); "
+                 f"use the notebooks' own User-Agent instead")
 
 
 def read_csv(path: Path) -> list[dict]:
@@ -309,6 +464,8 @@ def main() -> int:
     check_markdown_links()
     check_pins(loaded)
     check_starter_copies(loaded)
+    check_no_browser_headers(loaded)
+    check_demo_comments(loaded)
     check_fixtures()
     check_expected_artifacts(loaded)
     check_license()

@@ -7,7 +7,7 @@ tests only.
 ## Source and license
 
 - Data type: **generated test fixture**. Every file was drawn by
-  [`build_fixture.py`](build_fixture.py) (random coloured circles or squares on
+  [`build_fixture.py`](build_fixture.py) (random colored circles or squares on
   a gradient background, light noise, fixed seed). Nothing here is a real
   photo, nothing comes from images.cv, and nothing was made by an AI model.
 - License: CC0-1.0 (public domain dedication). No attribution required.

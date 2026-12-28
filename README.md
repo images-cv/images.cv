@@ -1,6 +1,9 @@
 # images.cv
 
-**Discover, evaluate, and share computer vision datasets.**
+**Run practical computer vision workflows using free images.cv datasets.**
+Explore datasets, train a YOLO detector or segmentation model, find bad
+images and leakage, and convert COCO annotations to YOLO. Open an example
+in Colab to get started.
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/images_cv_starter.ipynb)
 
@@ -11,10 +14,23 @@ datasets in code.
 
 ## Notebook library
 
-Each notebook opens directly in Google Colab, runs top to bottom on the free
-CPU runtime by default, and needs no account, API key or credits. Every one
-documents its data source and license and records the exact images, settings
-and package versions it used. CI executes notebooks 02, 03, 05 and 07 on CPU
+The notebooks run on free Colab CPU runtimes. Run the example datasets for
+free without an images.cv account or API key. Download other datasets using a
+free API key. Google may require sign-in. Every notebook comes with an
+example dataset preconfigured: `puffin` in the starter, `puffin` and
+`cockatoo` in 05, the Cat sample in 02, 03 and 07. To use another dataset,
+create a free key at [images.cv/dashboard/api-keys](https://images.cv/dashboard/api-keys)
+and add it in Colab Secrets (key icon in the left sidebar) as
+`IMAGESCV_API_KEY` with Notebook access switched on; it is the same key and
+daily limit (25 downloads per account) as the imagescv Python library.
+Free Colab may allow only one active session, so close other notebooks'
+runtimes before starting another.
+
+Demo dataset: runs free without a key. For any other images.cv dataset, add your free API key as `IMAGESCV_API_KEY` in Colab Secrets (get one at https://images.cv/dashboard/api-keys).
+
+Every
+one documents its data source and license and records the exact images,
+settings and package versions it used. CI executes notebooks 02, 03, 05 and 07 on CPU
 with network access blocked, each on a small committed fixture. The starter
 notebook needs a live dataset download, so CI only checks it statically
 (valid notebook, cleared outputs, syntax, links, badges and its copies of the
@@ -24,28 +40,29 @@ shared helpers); it is not executed in CI.
 
 | Notebook | What it does | Runtime | Open |
 |---|---|---|---|
-| [images.cv Dataset Starter](notebooks/images_cv_starter.ipynb) | Download any public images.cv dataset by slug, verify and safely extract it, explore metadata, samples and class/split counts, optional PyTorch `DataLoader`. | Free CPU. Depends on dataset size; small datasets take under a minute (estimated). | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/images_cv_starter.ipynb) |
+| [images.cv Dataset Starter](notebooks/images_cv_starter.ipynb) | Download a public dataset supported by the images.cv catalog download API: the example `puffin` out of the box, or any dataset key copied from its page with a free API key; verify and safely extract it, explore metadata, samples and class/split counts, optional PyTorch `DataLoader`. | Free CPU. Under 1 min with the example `puffin` (measured on a free Colab CPU runtime, Dec 2026); other datasets depend on their size. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/images_cv_starter.ipynb) |
 
 ### Model training
 
 | Notebook | What it does | Runtime | Open |
 |---|---|---|---|
-| [02 Train YOLO Object Detection](notebooks/02_train_yolo_object_detection.ipynb) | Check YOLO box labels (negatives, missing files), deterministic split, `data.yaml`, overlays of every box, short YOLO26n training, box mAP50 and mAP50-95, predictions, checkpoint reload. Default data: the free images.cv Cat sample. | Free CPU. About 35 s on a local CPU (measured); Colab CPU not yet measured. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/02_train_yolo_object_detection.ipynb) |
-| [03 Train YOLO Instance Segmentation](notebooks/03_train_yolo_instance_segmentation.ipynb) | Polygon labels checked against PNG masks and boxes, box versus mask on the same cats, touching instances kept apart, short YOLO26n-seg training, mask mAP, rendered masks, checkpoint reload. Default data: the free images.cv Cat sample. | Free CPU. About 50 s on a local CPU (measured); Colab CPU not yet measured. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/03_train_yolo_instance_segmentation.ipynb) |
+| [02 Train YOLO Object Detection](notebooks/02_train_yolo_object_detection.ipynb) | Check YOLO box labels and decode every image (negatives, missing files, cut-off images), keep a supplied test split or make a deterministic split, `data.yaml`, overlays of every box, short YOLO26n training, box mAP50 and mAP50-95, predictions, checkpoint reload. Default data: the free images.cv Cat sample. | Free CPU. 138 s, training 102 s (measured on a free Colab CPU runtime, Dec 2026). | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/02_train_yolo_object_detection.ipynb) |
+| [03 Train YOLO Instance Segmentation](notebooks/03_train_yolo_instance_segmentation.ipynb) | Polygon labels checked against PNG masks and boxes, box versus mask on the same cats, touching instances kept apart, short YOLO26n-seg training, mask mAP, rendered masks, checkpoint reload. Default data: the free images.cv Cat sample. | Free CPU. 193 s, training 146 s (measured on a free Colab CPU runtime, Dec 2026). | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/03_train_yolo_instance_segmentation.ipynb) |
 
 ### Data preparation
 
 | Notebook | What it does | Runtime | Open |
 |---|---|---|---|
-| [05 Find Bad Images and Dataset Leakage](notebooks/05_find_bad_images_and_dataset_leakage.ipynb) | Decode check, SHA-256 exact duplicates, dHash/pHash near duplicates, train/val/test leakage, tiny, blur and exposure flags; exports a keep/review/exclude manifest and reports and never deletes anything. Default data: two small images.cv bird datasets, `puffin` and `cockatoo`, downloaded by slug. | Free CPU. About 21 s on a local CPU including the download (measured); about a minute on Colab (estimated). | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/05_find_bad_images_and_dataset_leakage.ipynb) |
-| [07 Convert COCO to YOLO Annotations](notebooks/07_convert_coco_to_yolo.ipynb) | COCO boxes to YOLO labels and `data.yaml` with an explicit class map; keeps empty images and splits, reports every skipped or clipped annotation, checks the result against the sample's own YOLO labels and the Ultralytics loader, exports a ZIP. Default data: the free images.cv Cat sample. | Free CPU. About 5 s on a local CPU including the 5.6 MB download (measured). | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/07_convert_coco_to_yolo.ipynb) |
+| [05 Find Bad Images and Dataset Leakage](notebooks/05_find_bad_images_and_dataset_leakage.ipynb) | Decode check, SHA-256 exact duplicates, dHash/pHash near duplicates, train/val/test leakage, tiny, blur and exposure flags; exports a keep/review/exclude manifest and reports; never edits or deletes your original images (an optional cleaned copy goes to a separate output folder). Default data: two small images.cv bird datasets, `puffin` and `cockatoo` (example packages, no key). | Free CPU. 17 s including the download (measured on a free Colab CPU runtime, Dec 2026). | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/05_find_bad_images_and_dataset_leakage.ipynb) |
+| [07 Convert COCO to YOLO Annotations](notebooks/07_convert_coco_to_yolo.ipynb) | COCO boxes to YOLO labels and `data.yaml` with an explicit class map; keeps empty images and splits, reports every skipped or clipped annotation, checks the result against the sample's own YOLO labels and, optionally, the Ultralytics loader (skipped when Ultralytics is not installed; `ULTRALYTICS_CHECK = "install"` installs it), exports a ZIP. Default data: the free images.cv Cat sample. | Free CPU. 3 s including the 5.6 MB download (measured on a free Colab CPU runtime, Dec 2026). | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/07_convert_coco_to_yolo.ipynb) |
 
 ### How the notebooks are built
 
 - Shared download, checksum, safe-extraction and manifest code lives in one
   standard-library-only file, [`notebooks/_shared/imagescv_nb.py`](notebooks/_shared/imagescv_nb.py).
   Numbered notebooks load it from your checkout or from GitHub at a pinned
-  git ref, and refuse to run if its SHA-256 differs from the pinned value.
+  commit (not a branch, so older copies keep working after the helper
+  changes), and refuse to run if its SHA-256 differs from the pinned value.
   The starter keeps verbatim copies of the few helpers it needs so it stays
   self-contained; CI fails if those copies drift.
 - Test fixtures live under [`notebooks/fixtures/`](notebooks/fixtures/), each
@@ -65,13 +82,12 @@ shared helpers); it is not executed in CI.
 
 ## 1. Overview
 
-images.cv hosts **3,000+ labeled classes across 2M+ images**, searchable
-and downloadable for machine learning and computer vision work. It is
-developing into a community platform for computer vision datasets - not
-just a static directory - with dataset search, per-dataset trust/quality
-signals, public profiles, collections, and a dataset submission flow, in
-addition to the free hosted dataset catalog this repo's notebook downloads
-from.
+images.cv hosts labeled image datasets, searchable and downloadable for
+machine learning and computer vision work: 3,300+ classes and 2.2M+ images on
+images.cv (as shown on the site, December 2026). Besides the free dataset catalog
+the notebooks here download from, it has community features such as dataset
+search, per-dataset trust summaries, public profiles, collections and
+community-shared datasets (see [section 4](#4-community-platform)).
 
 ## 2. Why images.cv
 
@@ -85,29 +101,37 @@ from.
 ## 3. Explore datasets
 
 Browse and search the catalog at [images.cv](https://images.cv). Every
-dataset has a short **slug** (its key, e.g. `pug`, `golden_pheasant`)
-visible in its URL - that's what you'll use to download it via the
-notebook or the Python example.
+catalog dataset has a **key** (also called its slug), for example `puffin`
+or `golden_pheasant`; that's what you use to download it with the notebooks
+or the Python example. Copy it with **Copy for Colab** on the dataset page.
+The key is not always the end of the page URL: the page
+`https://images.cv/dataset/golden-pheasant-image-classification-dataset`
+has the key `golden_pheasant`.
 
 ## 4. Community platform
 
-Confirmed, live site features beyond the dataset catalog itself:
+Live on the site and open without an account:
 
-- **Search and discovery** - full dataset search.
-- **Dataset trust/quality summary** - each dataset page shows a computed
-  trust/quality signal for that dataset.
+- **Search and discovery** - [dataset search](https://images.cv/search-labeled-image-dataset).
+- **Dataset trust summary** - each catalog dataset page shows a trust
+  summary for that dataset.
 - **Public profiles** - `images.cv/users/<username>`.
-- **Collections** - create and browse curated sets of datasets.
-- **Dataset submission/upload** - contribute your own dataset (requires an
-  account).
-- **Community dataset pages** - a separate, community-contributed dataset
-  surface alongside the main catalog.
+- **Collections** - [browse](https://images.cv/collections) curated sets
+  of datasets.
+- **Community datasets** - [browse](https://images.cv/community-dataset)
+  datasets shared by users.
 
-> Some of these features (e.g. community-contributed dataset hosting) are
-> present in the product but not yet enabled for general public use - this
-> repository only documents and downloads from what's actually live and
-> anonymous today. See `docs/dataset-package-format.md` for the exact
-> download flow and package contents.
+Needs an images.cv account:
+
+- **Creating a collection.**
+- **Sharing (uploading) a dataset** - see
+  [Share a dataset](https://images.cv/submit-dataset).
+
+This repository only downloads from the anonymous catalog download API.
+Community datasets are not available through that API, so the notebooks
+and the Python example cannot download them. See
+`docs/dataset-package-format.md` for the exact download flow and package
+contents.
 
 ## 5. Dataset package structure
 
@@ -139,17 +163,20 @@ license (see [§12](#12-license)) covers any dataset's contents.
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/images-cv/images.cv/blob/main/notebooks/images_cv_starter.ipynb)
 
-Open any dataset page on images.cv and select **Open in Colab**. The
-dataset name is copied automatically. Paste it into the notebook's
-`DATASET_SLUG` field, then run the notebook cells in order.
+Run the example datasets for free without an images.cv account or API key.
+Download other datasets using a free API key.
 
-If you open the notebook directly (via the badge above, without coming
-from a dataset page first), browse the [images.cv](https://images.cv)
-catalog, copy a dataset's slug, and paste it into `DATASET_SLUG` yourself
-- the notebook ships with a placeholder value and will not run against a
-real dataset until you do this.
+The starter opens with the example dataset `puffin` selected, so
+**Runtime > Run all** works right away. To explore another dataset, open its
+page on images.cv, click **Copy for Colab** to copy the dataset key, then
+**Open in Colab**. Paste the key into the notebook's `DATASET_SLUG` field,
+add your free API key (create it at
+[images.cv/dashboard/api-keys](https://images.cv/dashboard/api-keys), then
+in Colab: key icon in the left sidebar, **Add new secret**, name
+`IMAGESCV_API_KEY`, Notebook access on) and run the notebook cells in order.
+Without a key, the notebook stops before any download and shows these steps.
 
-The starter notebook downloads the chosen dataset by slug, verifies and
+The starter notebook downloads the chosen dataset by its key, verifies and
 safely extracts it, explores its metadata/images/class distribution, and
 visualizes bounding boxes/masks/COCO/YOLO annotations when a package
 actually includes them. See
@@ -160,12 +187,18 @@ timing expectations, and troubleshooting.
 
 ```bash
 pip install -r requirements.txt
-python examples/download_dataset.py --dataset pug --output ./datasets/pug
+# Demo dataset: runs free without a key.
+python examples/download_dataset.py --dataset puffin --output ./datasets/puffin
+# Any other images.cv dataset: set your free API key (get one at https://images.cv/dashboard/api-keys).
+export IMAGESCV_API_KEY=icv_...
+python examples/download_dataset.py --dataset golden_pheasant --output ./datasets/golden_pheasant
 ```
 
 See [`examples/download_dataset.py`](examples/download_dataset.py) for a
 CLI version of the same download → verify → extract → inspect flow used by
-the notebook, including `--force` and `--metadata-only`.
+the notebook, including `--force`, `--api-key` and `--metadata-only` (no key
+needed). For a full Python client, use the
+[imagescv library](https://pypi.org/project/imagescv/) (`pip install imagescv`).
 
 ## 8. Annotation formats
 
@@ -197,7 +230,9 @@ python -m pytest -q tests
 
 Commit notebooks with outputs cleared. If you change
 `notebooks/_shared/imagescv_nb.py` or a fixture, update the matching
-`*_SHA256` pin in the notebooks that use it; `tools/validate_repo.py`
+`*_SHA256` pin in the notebooks that use it, then pin `HELPER_REF` to the
+commit that has those files, as described in
+[`docs/helper-pinning.md`](docs/helper-pinning.md); `tools/validate_repo.py`
 reports stale pins.
 
 ## 10. Reporting issues
